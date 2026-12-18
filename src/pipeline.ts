@@ -1,7 +1,9 @@
-// One lead, start to finish: match it in the CRM, pick an owner, write it, alert the owner.
-// Step 1 routing is deliberately simple (account owner, else the inbound queue);
-// enrichment, scoring and region routing slot in between match and write in later steps.
+// One lead, start to finish: match it in the CRM, enrich the company, pick an owner, write it,
+// alert the owner. Routing is still simple (account owner, else the inbound queue); scoring and
+// region routing slot in between enrichment and write in later steps.
 import type { Crm, CrmCompany, CrmContact } from './crm/types.ts';
+import type { Enricher } from './enrich/waterfall.ts';
+import type { EnrichmentResult } from './enrich/types.ts';
 import type { Lead } from './normalize.ts';
 import type { Notifier } from './notify/slack.ts';
 import type { Store } from './store.ts';
@@ -24,6 +26,8 @@ export type PipelineDeps = {
   team: Team;
   /** Which rep field holds the CRM owner id: the rep id in memory mode, the HubSpot owner id for HubSpot. */
   ownerKey: 'id' | 'hubspot_owner_id';
+  /** Company enrichment waterfall. Left out, leads go through without it. */
+  enrich?: Enricher;
 };
 
 export type Route = { rep: Rep; reason: string };
@@ -60,6 +64,33 @@ export function flagsFor(lead: Lead, company: CrmCompany | null, contact: CrmCon
   return flags;
 }
 
+/** "B2B SaaS · ~310 employees · GB · founded 2017", or undefined when nothing was found. */
+export function companySummary(e: EnrichmentResult | null): string | undefined {
+  if (!e) return undefined;
+  const p = e.profile;
+  const parts = [
+    p.industry,
+    p.employees ? `~${p.employees.toLocaleString('en-US')} employees` : undefined,
+    p.country,
+    p.founded ? `founded ${p.founded}` : undefined,
+    p.tech.length ? `uses ${p.tech.slice(0, 4).join(', ')}` : undefined,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : undefined;
+}
+
+/** Enrichment as CRM company properties (HubSpot names; the memory CRM stores them as they are). */
+export function companyProperties(e: EnrichmentResult | null): Record<string, string> {
+  if (!e) return {};
+  const p = e.profile;
+  const out: Record<string, string> = {};
+  if (p.industry) out.industry = p.industry;
+  if (p.employees) out.numberofemployees = String(p.employees);
+  if (p.country) out.country = p.country;
+  if (p.description) out.description = p.description.slice(0, 1000);
+  if (p.founded) out.founded_year = String(p.founded);
+  return out;
+}
+
 export function createPipeline(deps: PipelineDeps) {
   const { crm, notifier, store, team, ownerKey } = deps;
 
@@ -80,14 +111,28 @@ export function createPipeline(deps: PipelineDeps) {
     ]);
     lap('crm_match');
 
-    // 2. Route.
+    // 2. Enrich the company. Never blocks the lead: a failure here is logged and the lead goes on.
+    let enrichment: EnrichmentResult | null = null;
+    let enrichError: string | null = null;
+    if (useDomain && deps.enrich) {
+      try {
+        enrichment = await deps.enrich(useDomain);
+      } catch (err) {
+        enrichError = (err as Error).message;
+      }
+      lap('enrich');
+    }
+
+    // 3. Route.
     const route = chooseOwner(team, ownerKey, existingCompany, contact);
     const ownerId = ownerKey === 'id' ? route.rep.id : route.rep.hubspot_owner_id;
     const flags = flagsFor(lead, existingCompany, contact);
+    if (enrichment && !enrichment.complete) flags.push(`Enrichment incomplete, missing ${enrichment.missing.join(', ')}`);
+    if (enrichError) flags.push('Enrichment failed, company not enriched');
 
-    // 3. Write: company (if new), contact, association.
+    // 4. Write: company (if new), contact, association.
     const company =
-      existingCompany ?? (useDomain ? await crm.createCompany({ name: lead.company || useDomain, domain: useDomain }) : null);
+      existingCompany ?? (useDomain ? await crm.createCompany({ name: lead.company || enrichment?.profile.name || useDomain, domain: useDomain, extra: companyProperties(enrichment) }) : null);
     const properties: Record<string, string> = {
       email: lead.email,
       firstname: lead.firstName,
@@ -102,7 +147,7 @@ export function createPipeline(deps: PipelineDeps) {
     if (company) await crm.associate(saved.id, company.id);
     lap('crm_write');
 
-    // 4. Alert the owner.
+    // 5. Alert the owner.
     await notifier.send({
       lead,
       ownerName: route.rep.name,
@@ -112,6 +157,12 @@ export function createPipeline(deps: PipelineDeps) {
       contactUrl: crm.recordUrl('contact', saved.id),
       isNewContact: !contact,
       receivedToAlertMs: Date.now() - receivedAtMs,
+      companySummary: companySummary(enrichment),
+      enrichmentNote: enrichment
+        ? enrichment.cached
+          ? 'cache'
+          : [...new Set(Object.values(enrichment.profile.sources).flatMap((s) => s!.split(', ')))].join(', ') || undefined
+        : undefined,
     });
     lap('alert');
 
@@ -128,6 +179,20 @@ export function createPipeline(deps: PipelineDeps) {
       owner: route.rep.id,
       route_reason: route.reason,
       flags,
+      enrichment: enrichment
+        ? {
+            cached: enrichment.cached,
+            complete: enrichment.complete,
+            missing: enrichment.missing,
+            cost_usd: enrichment.costUsd,
+            ms: enrichment.ms,
+            calls: enrichment.calls.map((c) => ({ provider: c.provider, outcome: c.outcome, ms: c.ms, cost_usd: c.costUsd, added: c.fieldsAdded, ...(c.error ? { error: c.error } : {}) })),
+            sources: enrichment.profile.sources,
+            profile: { ...enrichment.profile, sources: undefined },
+          }
+        : enrichError
+          ? { error: enrichError }
+          : null,
       stages_ms: stages,
       received_to_alert_ms: Date.now() - receivedAtMs,
       crm: crm.name,

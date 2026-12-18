@@ -6,6 +6,7 @@ import { createMemoryCrm } from './crm/memory.ts';
 import { createHubspotCrm } from './crm/hubspot.ts';
 import { createOutboxNotifier, createSlackNotifier } from './notify/slack.ts';
 import { createStore } from './store.ts';
+import { buildEnricher } from './enrich/index.ts';
 import type { Team } from './pipeline.ts';
 
 const root = join(import.meta.dirname, '..');
@@ -29,7 +30,10 @@ if (crmMode === 'hubspot') {
 
 const notifier = process.env.SLACK_WEBHOOK_URL ? createSlackNotifier(process.env.SLACK_WEBHOOK_URL) : createOutboxNotifier(dataDir);
 
+const enrichment = buildEnricher({ root, dataDir, env: process.env });
+
 const app = createApp({
+  enrich: enrichment.enrich,
   crm,
   notifier,
   store,
@@ -49,6 +53,7 @@ app.server.on('error', (err: NodeJS.ErrnoException) => {
 
 app.server.listen(port, () => {
   console.log(`Inbound router on http://localhost:${port}  (crm: ${crm.name}, alerts: ${notifier.name})`);
+  console.log(`Enrichment: ${enrichment.active.join(' → ') || 'off'}${enrichment.skipped.length ? `  (skipped: ${enrichment.skipped.join(', ')})` : ''}`);
 });
 
 const shutdown = async () => {

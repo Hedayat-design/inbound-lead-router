@@ -23,8 +23,8 @@ export function createMemoryCrm(path: string, seedPath?: string): Crm & { snapsh
     async findCompanyByDomain(domain) {
       return db.companies.find((c) => c.domain === domain.toLowerCase()) ?? null;
     },
-    async createCompany({ name, domain }) {
-      const company: CrmCompany = { id: `co_${randomUUID().slice(0, 8)}`, name, domain, ownerId: null, lifecycleStage: 'lead' };
+    async createCompany({ name, domain, extra }) {
+      const company: CrmCompany = { id: `co_${randomUUID().slice(0, 8)}`, name, domain, ownerId: null, lifecycleStage: 'lead', ...(extra ? { extra } : {}) };
       db.companies.push(company);
       save();
       return company;

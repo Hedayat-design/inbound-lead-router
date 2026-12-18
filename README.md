@@ -14,8 +14,8 @@ reserved `.example` suffix.
 | Step | What | State |
 |---|---|---|
 | 1 | Signed webhook, normalize, CRM match and write, owner alert, timing log | **Done** |
-| 2 | Enrichment waterfall (firmographics, technographics), cached by domain, source kept per field | Next |
-| 3 | Scoring from [`config/icp.json`](config/icp.json): fit + persona + intent, disqualifiers, tiers with reasons | Planned |
+| 2 | Enrichment waterfall (firmographics, technographics), cached by domain, source kept per field | **Done** |
+| 3 | Scoring from [`config/icp.json`](config/icp.json): fit + persona + intent, disqualifiers, tiers with reasons | Next |
 | 4 | Region and tier routing, round robin that skips reps who are out, reassign after 15 minutes untouched | Planned |
 | 5 | Dashboard: speed-to-lead, enrichment hit rate, cost per lead | Planned |
 
@@ -28,12 +28,14 @@ Form ──► POST /webhook/inbound
            duplicate submission? ──► 200, nothing processed again
            202 accepted, rest runs in the background
   ──► match   contact by email, account by registrable domain
+  ──► enrich  company by domain: cache, then providers in order until
+              industry, headcount and country are known
   ──► route   existing customer → their CSM
               account already owned → that owner
               contact already owned → that owner
               otherwise → inbound queue
   ──► write   create company if new, create or update contact, associate
-  ──► alert   Slack message to the owner: company, title, why them, flags
+  ──► alert   Slack message to the owner: company, what it is, why them, flags
   ──► log     data/events.jsonl, with milliseconds per stage
 ```
 
@@ -50,12 +52,50 @@ Things handled on purpose:
 - **Failures don't vanish.** A lead that errors after being accepted goes to
   `data/dead-letter.jsonl` with its full submission, ready to replay.
 
+## Enrichment
+
+Providers run in the order set in [`config/enrichment.json`](config/enrichment.json),
+cheapest first, and the run stops as soon as industry, headcount and country
+are known, so a paid lookup only happens when the free ones fall short.
+
+| Provider | Cost | What it gives | Needs |
+|---|---|---|---|
+| `website` | free | name, description, tech from script tags; headcount, founding year and country only when the page states them in structured data | nothing |
+| `vendor-sim` | free | made-up data for the fictional `.example` companies, so the demo works without keys; never answers for a real domain | nothing |
+| `pdl` | per match (a miss is free) | industry, headcount, country, description | `PDL_API_KEY` |
+| `apollo` | per company looked up | industry, headcount, country, tech | `APOLLO_API_KEY` |
+
+- **One answer per field, with its source.** The first provider to answer a
+  field wins and later ones can't overwrite it. The event log records which
+  provider gave each field, how long each call took, and what it cost.
+- **The website reader doesn't guess.** It won't infer industry from marketing
+  copy, because a weak guess would stop the waterfall before a paid provider
+  could answer properly.
+- **Cached by domain.** The second lead from a company costs nothing. A
+  complete result is kept for 30 days, an incomplete one for 3. A run where
+  every provider failed is not cached, because that was an outage, not an
+  answer.
+- **It never holds up a lead.** Each provider has its own timeout, the whole
+  run has an 8-second budget, and if enrichment fails the lead is still
+  written and alerted, with a flag saying so.
+- **Lead-supplied domains can't reach inside.** The website reader checks
+  every address after DNS and on every redirect, and refuses private,
+  loopback and cloud-metadata addresses, other ports and other schemes.
+- **HubSpot's industry field is left alone.** It only accepts HubSpot's own
+  fixed list, so free-text industries are kept in the event log and memory
+  CRM until there is a mapping. Headcount, country, description and founding
+  year are written to the company.
+
+PDL and Apollo are written against their current docs and tested with faked
+responses, but **neither has been called with a real key yet**. The prices in
+`config/enrichment.json` are placeholders for reporting cost per lead.
+
 ## Run it
 
 Needs Node 24 or newer. There are no dependencies to install.
 
 ```
-npm test          # 26 tests: normalization, signatures, HubSpot requests, end to end over HTTP
+npm test          # 41 tests: normalization, signatures, enrichment, HubSpot requests, end to end over HTTP
 npm start         # http://localhost:3000 serves the Ratecairn demo form
 npm run send      # in a second terminal: sends every fixture lead, signed
 npm run reset     # wipes data/ to start over
@@ -78,9 +118,11 @@ but it **has not yet been run against a real account**.
 ```
 client/ratecairn.md      the fictional client: company, ICP, personas, team
 config/icp.json          scoring rules (used from step 3)
+config/enrichment.json   provider order, timeouts, cache lifetimes, prices
 config/team.json         reps, pools, default owner
 src/app.ts               HTTP routes, 202-then-process, in-flight tracking
-src/pipeline.ts          match, route, write, alert, log
+src/pipeline.ts          match, enrich, route, write, alert, log
+src/enrich/              waterfall, cache, providers, address guard
 src/normalize.ts         validation, email and domain cleanup
 src/signature.ts         HMAC signing and verification
 src/crm/                 HubSpot adapter and the local JSON stand-in

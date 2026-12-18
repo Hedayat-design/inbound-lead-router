@@ -61,8 +61,12 @@ export function createHubspotCrm(token: string, portalId?: string): Crm {
       const r = await searchOne('companies', 'domain', domain.toLowerCase(), COMPANY_PROPS);
       return r ? toCompany(r) : null;
     },
-    async createCompany({ name, domain }) {
-      const r = await call('POST', `${OBJECTS}/companies`, { properties: { name, domain } });
+    async createCompany({ name, domain, extra }) {
+      // HubSpot's industry property only takes its own fixed values (COMPUTER_SOFTWARE...), so a
+      // provider's free-text industry would be refused. Leave it out until there is a mapping.
+      const { industry: _industry, ...rest } = extra ?? {};
+      const clean = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== ''));
+      const r = await call('POST', `${OBJECTS}/companies`, { properties: { ...clean, name, domain } });
       return toCompany(r);
     },
     async upsertContact({ existingId, properties }) {

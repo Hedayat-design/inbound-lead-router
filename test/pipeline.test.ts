@@ -11,6 +11,7 @@ import { buildSlackMessage, type Alert, type Notifier } from '../src/notify/slac
 import { createStore } from '../src/store.ts';
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, sign } from '../src/signature.ts';
 import type { Team } from '../src/pipeline.ts';
+import { buildEnricher } from '../src/enrich/index.ts';
 
 const root = join(import.meta.dirname, '..');
 const secret = 'test-secret';
@@ -31,7 +32,9 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'inbound-router-'));
   crm = createMemoryCrm(join(dir, 'crm.json'), join(root, 'fixtures/crm-seed.json'));
   const notifier: Notifier = { name: 'capture', send: async (a) => void alerts.push(a) };
-  app = createApp({ crm, notifier, store: createStore(dir), team, ownerKey: 'id', webhookSecret: secret, publicDir: join(root, 'public'), quiet: true });
+  // Only the simulated vendor: these tests must not reach the internet.
+  const { enrich } = buildEnricher({ root, dataDir: dir, env: {}, only: ['vendor-sim'] });
+  app = createApp({ enrich, crm, notifier, store: createStore(dir), team, ownerKey: 'id', webhookSecret: secret, publicDir: join(root, 'public'), quiet: true });
   await new Promise<void>((r) => app.server.listen(0, r));
   base = `http://localhost:${(app.server.address() as AddressInfo).port}`;
 });
@@ -148,4 +151,29 @@ test('the Slack message has the owner, reasons and flags, and no CRM button in m
   assert.match(msg.text, /Omar Diallo, Quillstack → Sofia Ruiz/);
   assert.match(s, /Existing customer/);
   assert.doesNotMatch(s, /Open in CRM/);
+});
+
+test('a new company is enriched before it is written, and the alert and log say so', async () => {
+  const r = await send({ ...fixture('fx-001'), submission_id: 'enrich-001' });
+  assert.equal(r.status, 202);
+  const company = crm.snapshot().companies.find((c) => c.domain === 'tessellate.example')!;
+  assert.deepEqual(company.extra, {
+    industry: 'B2B SaaS',
+    numberofemployees: '310',
+    country: 'GB',
+    description: 'Workflow analytics for product-led SaaS teams.',
+    founded_year: '2017',
+  });
+  assert.match(lastAlert().companySummary!, /^B2B SaaS · ~310 employees · GB · founded 2017 · uses stripe, segment, hubspot$/);
+  const events = readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const e = events.find((x) => x.submission_id === 'enrich-001');
+  assert.equal(e.enrichment.complete, true);
+  assert.equal(e.enrichment.sources.industry, 'vendor-sim');
+  assert.equal(typeof e.stages_ms.enrich, 'number');
+});
+
+test('a company no provider knows still goes through, flagged as incomplete', async () => {
+  await send({ ...fixture('fx-005'), submission_id: 'enrich-005' });
+  assert.ok(lastAlert().flags.includes('Enrichment incomplete, missing industry, employees, country'));
+  assert.equal(lastAlert().companySummary, undefined);
 });

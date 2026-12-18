@@ -14,6 +14,10 @@ export type Alert = {
   contactUrl: string | null;
   isNewContact: boolean;
   receivedToAlertMs: number;
+  /** One line about the company from enrichment, e.g. "B2B SaaS · ~310 employees · GB". */
+  companySummary?: string;
+  /** Where that line came from, e.g. "vendor-sim, website · cached". */
+  enrichmentNote?: string;
 };
 
 export type Notifier = { readonly name: string; send(alert: Alert): Promise<void> };
@@ -45,6 +49,9 @@ export function buildSlackMessage(a: Alert): { text: string; blocks: unknown[] }
       ],
     },
   ];
+  if (a.companySummary) {
+    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `:office: ${a.companySummary}` } });
+  }
   if (lead.message) {
     blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `> ${lead.message.slice(0, 500).replace(/\n/g, '\n> ')}` } });
   }
@@ -62,7 +69,7 @@ export function buildSlackMessage(a: Alert): { text: string; blocks: unknown[] }
     elements: [
       {
         type: 'mrkdwn',
-        text: `${a.isNewContact ? 'New contact' : 'Existing contact, updated'} · alerted ${(a.receivedToAlertMs / 1000).toFixed(1)}s after submit · ${lead.submissionId}`,
+        text: `${a.isNewContact ? 'New contact' : 'Existing contact, updated'} · alerted ${(a.receivedToAlertMs / 1000).toFixed(1)}s after submit · ${lead.submissionId}${a.enrichmentNote ? ` · enriched by ${a.enrichmentNote}` : ''}`,
       },
     ],
   });

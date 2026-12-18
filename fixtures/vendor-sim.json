@@ -1,0 +1,7 @@
+{
+  "_note": "Made-up firmographics for the fictional .example companies, served by the simulated vendor so the waterfall can be shown without paid keys. Lattice Ledger is left out on purpose: it shows an incomplete enrichment.",
+  "tessellate.example": { "name": "Tessellate", "industry": "B2B SaaS", "employees": 310, "country": "GB", "founded": 2017, "description": "Workflow analytics for product-led SaaS teams.", "tech": ["Stripe", "Segment", "HubSpot"] },
+  "quillstack.example": { "name": "Quillstack", "industry": "Developer tools", "employees": 640, "country": "US", "founded": 2014, "description": "Document APIs for developers.", "tech": ["Stripe", "Snowflake", "Salesforce"] },
+  "brightmeter.example": { "name": "Brightmeter", "industry": "Data infrastructure", "employees": 180, "country": "DE", "founded": 2019, "description": "Metering pipelines for IoT and SaaS usage data.", "tech": ["BigQuery", "Stripe"] },
+  "harbourline.example": { "name": "Harbourline Data", "industry": "Fintech infrastructure", "employees": 95, "country": "US", "founded": 2020, "description": "Reconciliation APIs for finance teams.", "tech": ["Chargebee", "Salesforce"] }
+}

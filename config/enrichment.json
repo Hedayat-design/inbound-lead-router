@@ -1,0 +1,12 @@
+{
+  "_note": "Enrichment waterfall. Providers run in this order and the run stops once every required field is filled. Costs are estimates for reporting cost per lead: replace them with your contract prices.",
+  "required_fields": ["industry", "employees", "country"],
+  "budget_ms": 8000,
+  "cache_ttl_days": { "complete": 30, "incomplete": 3 },
+  "providers": [
+    { "name": "website", "enabled": true, "timeout_ms": 5000, "cost_usd_per_call": 0 },
+    { "name": "vendor-sim", "enabled": true, "timeout_ms": 1000, "cost_usd_per_call": 0, "_note": "Simulated data vendor for the fictional .example companies. Never answers for real domains." },
+    { "name": "pdl", "enabled": true, "env": "PDL_API_KEY", "timeout_ms": 4000, "cost_usd_per_match": 0.10, "_note": "People Data Labs charges per match; a 404 (no match) is free. Cost is an estimate." },
+    { "name": "apollo", "enabled": true, "env": "APOLLO_API_KEY", "timeout_ms": 4000, "cost_usd_per_call": 0.05, "_note": "Apollo charges 1 credit per company. Dollar value per credit depends on your plan; this is a placeholder." }
+  ]
+}

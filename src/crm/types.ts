@@ -8,6 +8,7 @@ export type CrmCompany = {
   ownerId: string | null;
   /** "customer" for existing customers, otherwise lead/opportunity etc. */
   lifecycleStage: string;
+  extra?: Record<string, string>;
 };
 
 export type CrmContact = {
@@ -21,7 +22,8 @@ export type Crm = {
   readonly name: string;
   findContactByEmail(email: string): Promise<CrmContact | null>;
   findCompanyByDomain(domain: string): Promise<CrmCompany | null>;
-  createCompany(input: { name: string; domain: string }): Promise<CrmCompany>;
+  /** extra: firmographics from enrichment, as CRM property names (numberofemployees, country...). */
+  createCompany(input: { name: string; domain: string; extra?: Record<string, string> }): Promise<CrmCompany>;
   /** Creates the contact, or updates it when existingId is given. */
   upsertContact(input: { existingId?: string; properties: Record<string, string> }): Promise<CrmContact>;
   associate(contactId: string, companyId: string): Promise<void>;
