@@ -39,6 +39,14 @@ const app = createApp({
   publicDir: join(root, 'public'),
 });
 
+app.server.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`Port ${port} is already in use: the router is probably already running in another terminal. Stop that one, or run with PORT=3001.`);
+    process.exit(1);
+  }
+  throw err;
+});
+
 app.server.listen(port, () => {
   console.log(`Inbound router on http://localhost:${port}  (crm: ${crm.name}, alerts: ${notifier.name})`);
 });

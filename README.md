@@ -55,25 +55,23 @@ Things handled on purpose:
 Needs Node 24 or newer. There are no dependencies to install.
 
 ```
-npm test          # 20 tests: normalization, signatures, end to end over HTTP
+npm test          # 26 tests: normalization, signatures, HubSpot requests, end to end over HTTP
 npm start         # http://localhost:3000 serves the Ratecairn demo form
 npm run send      # in a second terminal: sends every fixture lead, signed
+npm run reset     # wipes data/ to start over
 ```
 
 With no configuration it runs fully local: the CRM is a JSON file
 (`data/crm.json`, seeded from `fixtures/crm-seed.json`) and Slack messages are
-written to `data/outbox.jsonl`. Delete `data/` to start over.
+written to `data/outbox.jsonl`.
 
-To use real systems, copy `.env.example` to `.env` and set:
+To use a real HubSpot account and Slack channel, follow
+[`docs/setup.md`](docs/setup.md). It takes about 15 minutes, and
+`npm run connect` checks the keys before anything runs.
 
-- `SLACK_WEBHOOK_URL`: a Slack incoming webhook
-- `CRM_MODE=hubspot`, `HUBSPOT_TOKEN`, `HUBSPOT_PORTAL_ID`: a private app
-  token from a free HubSpot developer test account, with contacts and
-  companies read/write scopes. Then put each rep's HubSpot owner id in
-  `config/team.json`.
-
-The HubSpot adapter is written against the CRM v3 objects API and v4
-associations but **has not yet been run against a real account**.
+The HubSpot adapter uses the date-versioned API (`/crm/objects/2026-09/...`)
+with a service key. Its requests are pinned by tests against HubSpot's docs,
+but it **has not yet been run against a real account**.
 
 ## Layout
 

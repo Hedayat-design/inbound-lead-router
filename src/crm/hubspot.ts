@@ -1,29 +1,35 @@
-// HubSpot CRM v3 adapter (contacts, companies) with v4 default associations.
-// Meant for a free HubSpot developer test account, using a private app token with
-// crm.objects.contacts.read/write and crm.objects.companies.read/write scopes.
+// HubSpot CRM adapter on the date-versioned API (2026-09): contacts, companies, associations.
+// Authenticates with a service key (Development > Keys > Service keys), sent as a Bearer token.
+// Scopes: crm.objects.contacts.read/write, crm.objects.companies.read/write, crm.objects.owners.read.
 import { fetchJson, withRetry } from '../retry.ts';
 import type { Crm, CrmCompany, CrmContact } from './types.ts';
 
-const API = 'https://api.hubapi.com';
+export const HUBSPOT_API = 'https://api.hubapi.com';
+export const HUBSPOT_VERSION = '2026-09';
+const OBJECTS = `/crm/objects/${HUBSPOT_VERSION}`;
 const CONTACT_PROPS = ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'hubspot_owner_id', 'lifecyclestage'];
 const COMPANY_PROPS = ['domain', 'name', 'hubspot_owner_id', 'lifecyclestage'];
 
-export function createHubspotCrm(token: string, portalId?: string): Crm {
-  const call = (method: string, path: string, body?: unknown, label = `HubSpot ${method} ${path}`) =>
+export function hubspotClient(token: string) {
+  return (method: string, path: string, body?: unknown) =>
     withRetry(() =>
       fetchJson(
-        API + path,
+        HUBSPOT_API + path,
         {
           method,
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: body === undefined ? undefined : JSON.stringify(body),
         },
-        label,
+        `HubSpot ${method} ${path}`,
       ),
     );
+}
+
+export function createHubspotCrm(token: string, portalId?: string): Crm {
+  const call = hubspotClient(token);
 
   const searchOne = async (object: 'contacts' | 'companies', property: string, value: string, properties: string[]) => {
-    const res = await call('POST', `/crm/v3/objects/${object}/search`, {
+    const res = await call('POST', `${OBJECTS}/${object}/search`, {
       filterGroups: [{ filters: [{ propertyName: property, operator: 'EQ', value }] }],
       properties,
       limit: 1,
@@ -56,23 +62,23 @@ export function createHubspotCrm(token: string, portalId?: string): Crm {
       return r ? toCompany(r) : null;
     },
     async createCompany({ name, domain }) {
-      const r = await call('POST', '/crm/v3/objects/companies', { properties: { name, domain } });
+      const r = await call('POST', `${OBJECTS}/companies`, { properties: { name, domain } });
       return toCompany(r);
     },
     async upsertContact({ existingId, properties }) {
+      // HubSpot rejects empty strings on some properties; send only what we have.
       const clean = Object.fromEntries(Object.entries(properties).filter(([, v]) => v !== ''));
       const r = existingId
-        ? await call('PATCH', `/crm/v3/objects/contacts/${existingId}`, { properties: clean })
-        : await call('POST', '/crm/v3/objects/contacts', { properties: clean });
+        ? await call('PATCH', `${OBJECTS}/contacts/${existingId}`, { properties: clean })
+        : await call('POST', `${OBJECTS}/contacts`, { properties: clean });
       return toContact(r);
     },
     async associate(contactId, companyId) {
-      await call('PUT', `/crm/v4/objects/contact/${contactId}/associations/default/company/${companyId}`);
+      await call('PUT', `${OBJECTS}/contact/${contactId}/associations/default/company/${companyId}`);
     },
     recordUrl(kind, id) {
       if (!portalId) return null;
-      const type = kind === 'contact' ? '0-1' : '0-2';
-      return `https://app.hubspot.com/contacts/${portalId}/record/${type}/${id}`;
+      return `https://app.hubspot.com/contacts/${portalId}/record/${kind === 'contact' ? '0-1' : '0-2'}/${id}`;
     },
   };
 }
