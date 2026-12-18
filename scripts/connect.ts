@@ -137,5 +137,9 @@ if (!token) {
   }
 }
 
-console.log(failures ? `\n${failures} problem(s) to fix.\n` : '\nAll set.\n');
-process.exit(failures ? 1 : 0);
+const nothingSet = !process.env.SLACK_WEBHOOK_URL && !process.env.HUBSPOT_TOKEN;
+if (failures) console.log(`\n${failures} problem(s) to fix.\n`);
+else if (nothingSet) console.log('\nNo keys found. Create .env from .env.example and fill it in (see docs/setup.md).\n');
+else console.log('\nAll set.\n');
+// exitCode, not process.exit(): exiting while fetch sockets close trips a libuv assertion on Windows.
+process.exitCode = failures || nothingSet ? 1 : 0;
