@@ -1,0 +1,17 @@
+{
+  "_note": "Starting state of the memory CRM: fictional accounts Ratecairn already knows. Copied to data/crm.json on first run.",
+  "companies": [
+    { "id": "co_seed_01", "domain": "quillstack.example", "name": "Quillstack", "ownerId": "sofia", "lifecycleStage": "customer" },
+    { "id": "co_seed_02", "domain": "brightmeter.example", "name": "Brightmeter", "ownerId": "mara", "lifecycleStage": "opportunity" },
+    { "id": "co_seed_03", "domain": "harbourline.example", "name": "Harbourline Data", "ownerId": null, "lifecycleStage": "lead" }
+  ],
+  "contacts": [
+    {
+      "id": "ct_seed_01",
+      "email": "nina.howell@harbourline.example",
+      "ownerId": "jonah",
+      "properties": { "email": "nina.howell@harbourline.example", "firstname": "Nina", "lastname": "Howell", "jobtitle": "Controller", "lifecyclestage": "lead", "hubspot_owner_id": "jonah" }
+    }
+  ],
+  "associations": [{ "contactId": "ct_seed_01", "companyId": "co_seed_03" }]
+}

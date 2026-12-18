@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ratecairn — usage-based billing for B2B SaaS (fictional demo site)</title>
+<style>
+  :root { --ink:#14171f; --muted:#5b6270; --line:#e3e6ec; --bg:#f7f8fa; --accent:#2f5bea; --ok:#127a46; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  .banner { background:#fff6d6; border-bottom:1px solid #f0e2a8; padding:8px 20px; font-size:13px; text-align:center; }
+  header { max-width:1040px; margin:0 auto; padding:20px; display:flex; align-items:center; gap:10px; font-weight:700; }
+  .mark { width:22px; height:22px; border-radius:6px; background:linear-gradient(135deg,var(--accent),#7a5af8); }
+  main { max-width:1040px; margin:0 auto; padding:20px 20px 64px; display:grid; grid-template-columns:1fr 440px; gap:48px; }
+  h1 { font-size:40px; line-height:1.1; margin:24px 0 16px; letter-spacing:-0.02em; }
+  .lede { color:var(--muted); font-size:18px; max-width:30em; }
+  ul.points { padding:0; list-style:none; margin:28px 0 0; }
+  ul.points li { padding:10px 0; border-top:1px solid var(--line); }
+  form { background:#fff; border:1px solid var(--line); border-radius:12px; padding:24px; }
+  fieldset { border:0; padding:0; margin:0 0 16px; display:flex; gap:8px; }
+  fieldset label { flex:1; border:1px solid var(--line); border-radius:8px; padding:8px; text-align:center; font-size:14px; cursor:pointer; }
+  fieldset input { display:none; }
+  fieldset label:has(input:checked) { border-color:var(--accent); background:#eef2ff; color:var(--accent); font-weight:600; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  label.f { display:block; font-size:13px; color:var(--muted); margin-bottom:12px; }
+  label.f input, label.f select, label.f textarea { display:block; width:100%; margin-top:4px; padding:9px 10px; font:inherit; color:var(--ink);
+    border:1px solid var(--line); border-radius:8px; background:#fff; }
+  textarea { resize:vertical; min-height:72px; }
+  button { width:100%; padding:12px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:600 16px system-ui; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  #result { margin-top:12px; font-size:14px; min-height:1.5em; }
+  #result.ok { color:var(--ok); } #result.bad { color:var(--bad); }
+  @media (max-width: 860px) { main { grid-template-columns:1fr; } h1 { font-size:32px; } }
+</style>
+</head>
+<body>
+<div class="banner">Ratecairn is a fictional company. This page is the test form for an inbound lead routing demo.</div>
+<header><span class="mark"></span>Ratecairn</header>
+<main>
+  <section>
+    <h1>Bill for usage without a billing sprint.</h1>
+    <p class="lede">Meter what customers use, turn it into accurate invoices, and change pricing from a screen your finance team already understands.</p>
+    <ul class="points">
+      <li>Usage, seats and credits on one invoice</li>
+      <li>Price changes ship in an afternoon, not a quarter</li>
+      <li>Syncs with Stripe, Salesforce and HubSpot</li>
+    </ul>
+  </section>
+
+  <form id="lead-form" novalidate>
+    <fieldset>
+      <label><input type="radio" name="form" value="demo_request" checked>Book a demo</label>
+      <label><input type="radio" name="form" value="trial_signup">Free trial</label>
+      <label><input type="radio" name="form" value="content_download">Pricing guide</label>
+    </fieldset>
+    <div class="row">
+      <label class="f">First name<input name="first_name" required autocomplete="given-name"></label>
+      <label class="f">Last name<input name="last_name" required autocomplete="family-name"></label>
+    </div>
+    <label class="f">Work email<input name="email" type="email" required autocomplete="email"></label>
+    <div class="row">
+      <label class="f">Job title<input name="job_title" autocomplete="organization-title"></label>
+      <label class="f">Company<input name="company" autocomplete="organization"></label>
+    </div>
+    <div class="row">
+      <label class="f">Company website<input name="website" placeholder="acme.com"></label>
+      <label class="f">Company size
+        <select name="employees">
+          <option value="">Choose</option>
+          <option>1-19</option><option>20-50</option><option>51-100</option><option>101-200</option>
+          <option>201-500</option><option>501-1000</option><option>1001-5000</option><option>5000+</option>
+        </select>
+      </label>
+    </div>
+    <label class="f">Country
+      <select name="country">
+        <option value="">Choose</option>
+        <option value="US">United States</option><option value="CA">Canada</option><option value="GB">United Kingdom</option>
+        <option value="IE">Ireland</option><option value="DE">Germany</option><option value="FR">France</option>
+        <option value="NL">Netherlands</option><option value="SE">Sweden</option><option value="ES">Spain</option>
+        <option value="IN">India</option><option value="AU">Australia</option><option value="SG">Singapore</option>
+        <option value="BR">Brazil</option><option value="OTHER">Other</option>
+      </select>
+    </label>
+    <label class="f">What are you trying to bill for?<textarea name="message"></textarea></label>
+    <button type="submit">Send</button>
+    <div id="result" role="status"></div>
+  </form>
+</main>
+<script>
+  const form = document.getElementById('lead-form');
+  const result = document.getElementById('result');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    for (const k of Object.keys(data)) if (data[k] === '') delete data[k];
+    const button = form.querySelector('button');
+    button.disabled = true;
+    result.className = ''; result.textContent = 'Sending…';
+    try {
+      const res = await fetch('/site/demo-request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      const body = await res.json();
+      if (res.ok) {
+        result.className = 'ok';
+        result.textContent = 'Thanks, a member of the team will be in touch shortly.';
+        form.reset();
+      } else {
+        result.className = 'bad';
+        result.textContent = body.details ? body.details.join('; ') : (body.error || 'Something went wrong.');
+      }
+    } catch {
+      result.className = 'bad'; result.textContent = 'Could not reach the server.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

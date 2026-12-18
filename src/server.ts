@@ -1,0 +1,52 @@
+// Wires the app from environment variables and starts listening.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createApp } from './app.ts';
+import { createMemoryCrm } from './crm/memory.ts';
+import { createHubspotCrm } from './crm/hubspot.ts';
+import { createOutboxNotifier, createSlackNotifier } from './notify/slack.ts';
+import { createStore } from './store.ts';
+import type { Team } from './pipeline.ts';
+
+const root = join(import.meta.dirname, '..');
+const dataDir = join(root, process.env.DATA_DIR ?? 'data');
+const port = Number(process.env.PORT ?? 3000);
+const crmMode = process.env.CRM_MODE ?? 'memory';
+const secret = process.env.WEBHOOK_SECRET || 'dev-secret-change-me';
+
+if (!process.env.WEBHOOK_SECRET) console.warn('WEBHOOK_SECRET not set, using the dev secret. Fine locally, never in production.');
+
+const team: Team = JSON.parse(readFileSync(join(root, 'config/team.json'), 'utf8'));
+const store = createStore(dataDir);
+
+let crm;
+if (crmMode === 'hubspot') {
+  if (!process.env.HUBSPOT_TOKEN) throw new Error('CRM_MODE=hubspot needs HUBSPOT_TOKEN');
+  crm = createHubspotCrm(process.env.HUBSPOT_TOKEN, process.env.HUBSPOT_PORTAL_ID);
+} else {
+  crm = createMemoryCrm(join(dataDir, 'crm.json'), join(root, 'fixtures/crm-seed.json'));
+}
+
+const notifier = process.env.SLACK_WEBHOOK_URL ? createSlackNotifier(process.env.SLACK_WEBHOOK_URL) : createOutboxNotifier(dataDir);
+
+const app = createApp({
+  crm,
+  notifier,
+  store,
+  team,
+  ownerKey: crm.name === 'hubspot' ? 'hubspot_owner_id' : 'id',
+  webhookSecret: secret,
+  publicDir: join(root, 'public'),
+});
+
+app.server.listen(port, () => {
+  console.log(`Inbound router on http://localhost:${port}  (crm: ${crm.name}, alerts: ${notifier.name})`);
+});
+
+const shutdown = async () => {
+  app.server.close();
+  await app.drain();
+  process.exit(0);
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

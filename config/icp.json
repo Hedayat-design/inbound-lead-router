@@ -1,0 +1,54 @@
+{
+  "_note": "Scoring rules for the fictional client Ratecairn. Read by the scorer from step 3 onwards; edit here, not in code.",
+  "fit": {
+    "max": 50,
+    "employees": [
+      { "min": 100, "max": 500, "points": 20, "reason": "100-500 employees, the sweet spot" },
+      { "min": 50, "max": 1000, "points": 14, "reason": "50-1,000 employees" },
+      { "min": 20, "max": 49, "points": 5, "reason": "Small but past the floor" }
+    ],
+    "industries": {
+      "points": 15,
+      "match": ["b2b saas", "saas", "software", "developer tools", "api", "data infrastructure", "fintech infrastructure", "ai platform"]
+    },
+    "regions": {
+      "points": 5,
+      "countries": ["US", "CA", "GB", "IE", "DE", "FR", "NL", "SE", "DK", "FI", "NO", "ES", "IT", "CH", "AT", "BE", "PL", "PT", "IN"]
+    },
+    "tech": {
+      "points_each": 5,
+      "max": 10,
+      "match": ["stripe", "chargebee", "zuora", "recurly", "segment", "snowflake", "bigquery", "salesforce", "hubspot"]
+    }
+  },
+  "persona": {
+    "max": 30,
+    "rules": [
+      { "match": ["revops", "revenue operations", "business systems"], "points": 30, "label": "RevOps leader" },
+      { "match": ["cfo", "chief financial", "vp finance", "head of finance", "head of billing", "controller", "finance director"], "points": 30, "label": "Finance leader" },
+      { "match": ["pricing", "monetization", "monetisation"], "points": 24, "label": "Pricing / monetization" },
+      { "match": ["ceo", "founder", "co-founder"], "points": 24, "label": "Founder" },
+      { "match": ["vp product", "head of product", "cpo"], "points": 18, "label": "Product leader" },
+      { "match": ["engineer", "cto", "head of engineering", "vp engineering"], "points": 12, "label": "Engineering influencer" }
+    ],
+    "seniority_bonus": { "match": ["head", "vp", "vice president", "director", "chief"], "points": 0 }
+  },
+  "intent": {
+    "max": 20,
+    "forms": { "demo_request": 20, "trial_signup": 12, "content_download": 4 }
+  },
+  "disqualifiers": [
+    { "id": "competitor", "domains": ["chargebee.com", "stripe.com", "metronome.com", "withorb.com", "zuora.com", "recurly.com"], "reason": "Competitor domain" },
+    { "id": "agency", "industries": ["agency", "consultancy", "consulting", "marketing services"], "reason": "Agency or consultancy" },
+    { "id": "b2c", "industries": ["e-commerce", "ecommerce", "retail", "consumer", "marketplace"], "reason": "B2C or e-commerce" },
+    { "id": "too_small", "employees_below": 20, "reason": "Under 20 employees" },
+    { "id": "enterprise", "employees_above": 5000, "reason": "Over 5,000 employees, goes to the enterprise team" },
+    { "id": "student", "titles": ["student", "intern", "job seeker", "looking for work"], "reason": "Student or job seeker" },
+    { "id": "disposable_email", "flag": "isDisposable", "reason": "Disposable email address" }
+  ],
+  "tiers": [
+    { "tier": "A", "min": 70 },
+    { "tier": "B", "min": 45 },
+    { "tier": "C", "min": 0 }
+  ]
+}

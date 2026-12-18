@@ -1,0 +1,12 @@
+{
+  "_note": "Fictional Ratecairn sales team. Fill hubspot_owner_id and slack_user_id once the sandbox accounts exist; until then names are used.",
+  "reps": [
+    { "id": "mara", "name": "Mara Lindqvist", "role": "AE", "pool": "ae_eu", "hubspot_owner_id": null, "slack_user_id": null, "out_of_office": false },
+    { "id": "jonah", "name": "Jonah Pierce", "role": "AE", "pool": "ae_na", "hubspot_owner_id": null, "slack_user_id": null, "out_of_office": false },
+    { "id": "dana", "name": "Dana Okafor", "role": "AE", "pool": "ae_na", "hubspot_owner_id": null, "slack_user_id": null, "out_of_office": false },
+    { "id": "aarav", "name": "Aarav Mehta", "role": "AE", "pool": "ae_in", "hubspot_owner_id": null, "slack_user_id": null, "out_of_office": false },
+    { "id": "leo", "name": "Leo Brandt", "role": "SDR", "pool": "sdr", "hubspot_owner_id": null, "slack_user_id": null, "out_of_office": false },
+    { "id": "sofia", "name": "Sofia Ruiz", "role": "CSM", "pool": "cs", "hubspot_owner_id": null, "slack_user_id": null, "out_of_office": false }
+  ],
+  "default_owner": "leo"
+}

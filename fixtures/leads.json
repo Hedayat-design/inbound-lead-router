@@ -1,0 +1,57 @@
+[
+  {
+    "_case": "Strong fit: RevOps lead at a mid-size SaaS company asks for a demo",
+    "submission_id": "fx-001", "submitted_at": "2026-12-19T09:00:00Z", "form": "demo_request",
+    "email": "Priya.Shah@Tessellate.example", "first_name": "priya", "last_name": "SHAH",
+    "job_title": "Head of Revenue Operations", "company": "Tessellate", "website": "tessellate.example",
+    "country": "gb", "employees": "201-500", "message": "Moving from seats to usage pricing in Q2, need metering and invoicing."
+  },
+  {
+    "_case": "Existing customer: goes to their CSM, not new business",
+    "submission_id": "fx-002", "submitted_at": "2026-12-19T09:05:00Z", "form": "demo_request",
+    "email": "omar.diallo@quillstack.example", "first_name": "Omar", "last_name": "Diallo",
+    "job_title": "VP Finance", "company": "Quillstack", "country": "US", "employees": "501-1000",
+    "message": "Want to see the new credits feature for our second product."
+  },
+  {
+    "_case": "Account already owned by an AE with an open opportunity",
+    "submission_id": "fx-003", "submitted_at": "2026-12-19T09:10:00Z", "form": "trial_signup",
+    "email": "felix@eu.brightmeter.example", "first_name": "Felix", "last_name": "Wagner",
+    "job_title": "Staff Engineer, Billing", "company": "Brightmeter", "country": "DE", "employees": "101-200"
+  },
+  {
+    "_case": "Returning contact who already has an owner",
+    "submission_id": "fx-004", "submitted_at": "2026-12-19T09:15:00Z", "form": "content_download",
+    "email": "NINA.HOWELL@harbourline.example", "first_name": "Nina", "last_name": "Howell",
+    "job_title": "Controller", "company": "Harbourline Data", "country": "US"
+  },
+  {
+    "_case": "Personal Gmail, but gave a company website",
+    "submission_id": "fx-005", "submitted_at": "2026-12-19T09:20:00Z", "form": "demo_request",
+    "email": "arjun.k.rao@gmail.com", "first_name": "Arjun", "last_name": "Rao",
+    "job_title": "Co-founder & CEO", "company": "Lattice Ledger", "website": "https://www.latticeledger.example/about",
+    "country": "IN", "employees": "51-100"
+  },
+  {
+    "_case": "Personal email and no website: cannot be tied to an account",
+    "submission_id": "fx-006", "submitted_at": "2026-12-19T09:25:00Z", "form": "content_download",
+    "email": "sam.reyes@outlook.com", "first_name": "Sam", "last_name": "Reyes",
+    "job_title": "Student", "country": "US"
+  },
+  {
+    "_case": "Disposable email address",
+    "submission_id": "fx-007", "submitted_at": "2026-12-19T09:30:00Z", "form": "trial_signup",
+    "email": "test123@mailinator.com", "first_name": "Test", "last_name": "User", "company": "Test"
+  },
+  {
+    "_case": "UK company on a two-part suffix, email on a subdomain",
+    "submission_id": "fx-008", "submitted_at": "2026-12-19T09:35:00Z", "form": "demo_request",
+    "email": "hannah.price@finance.northgate-analytics.co.uk", "first_name": "Hannah", "last_name": "Price",
+    "job_title": "CFO", "company": "Northgate Analytics", "country": "GB", "employees": "51-100"
+  },
+  {
+    "_case": "Invalid: missing email and an unknown form type (rejected with 422)",
+    "submission_id": "fx-009", "submitted_at": "2026-12-19T09:40:00Z", "form": "newsletter",
+    "first_name": "No", "last_name": "Email"
+  }
+]
