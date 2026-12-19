@@ -157,9 +157,11 @@ Rules live in [`config/routing.json`](config/routing.json) and
 
 To see a reassignment without waiting 15 minutes:
 
+```powershell
+$env:SLA_MINUTES='0.1'; $env:SLA_CHECK_SECONDS='2'; npm start
 ```
-SLA_MINUTES=0.1 SLA_CHECK_SECONDS=2 npm start
-```
+
+(On macOS or Linux: `SLA_MINUTES=0.1 SLA_CHECK_SECONDS=2 npm start`.)
 
 Not covered yet: business hours and time zones (the clock runs at night too),
 and a named manager for escalations (they go to the alert channel).
