@@ -28,14 +28,14 @@
   {
     "_case": "Personal Gmail, but gave a company website",
     "submission_id": "fx-005", "submitted_at": "2026-12-19T09:20:00Z", "form": "demo_request",
-    "email": "arjun.k.rao@gmail.com", "first_name": "Arjun", "last_name": "Rao",
+    "email": "demo.lead.fx005@gmail.com", "first_name": "Arjun", "last_name": "Rao",
     "job_title": "Co-founder & CEO", "company": "Lattice Ledger", "website": "https://www.latticeledger.example/about",
     "country": "IN", "employees": "51-100"
   },
   {
     "_case": "Personal email and no website: cannot be tied to an account",
     "submission_id": "fx-006", "submitted_at": "2026-12-19T09:25:00Z", "form": "content_download",
-    "email": "sam.reyes@outlook.com", "first_name": "Sam", "last_name": "Reyes",
+    "email": "demo.lead.fx006@outlook.com", "first_name": "Sam", "last_name": "Reyes",
     "job_title": "Student", "country": "US"
   },
   {

@@ -121,7 +121,7 @@ test('a disqualified lead (student, personal email) is saved without a company a
   const alertsBefore = alerts.length;
   await send(fixture('fx-006'));
   assert.equal(crm.snapshot().companies.length, companiesBefore);
-  assert.ok(crm.snapshot().contacts.some((c) => c.email === 'sam.reyes@outlook.com' && c.ownerId === null));
+  assert.ok(crm.snapshot().contacts.some((c) => c.email === 'demo.lead.fx006@outlook.com' && c.ownerId === null));
   assert.equal(alerts.length, alertsBefore);
   assert.equal(routing.assignments.get('fx-006'), undefined);
 });
