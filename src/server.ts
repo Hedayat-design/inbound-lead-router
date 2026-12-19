@@ -7,6 +7,7 @@ import { createHubspotCrm } from './crm/hubspot.ts';
 import { createOutboxNotifier, createSlackNotifier } from './notify/slack.ts';
 import { createStore } from './store.ts';
 import { buildEnricher } from './enrich/index.ts';
+import type { IcpConfig } from './score.ts';
 import type { Team } from './pipeline.ts';
 
 const root = join(import.meta.dirname, '..');
@@ -31,9 +32,11 @@ if (crmMode === 'hubspot') {
 const notifier = process.env.SLACK_WEBHOOK_URL ? createSlackNotifier(process.env.SLACK_WEBHOOK_URL) : createOutboxNotifier(dataDir);
 
 const enrichment = buildEnricher({ root, dataDir, env: process.env });
+const icp: IcpConfig = JSON.parse(readFileSync(join(root, 'config/icp.json'), 'utf8'));
 
 const app = createApp({
   enrich: enrichment.enrich,
+  icp,
   crm,
   notifier,
   store,

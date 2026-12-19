@@ -34,7 +34,8 @@ before(async () => {
   const notifier: Notifier = { name: 'capture', send: async (a) => void alerts.push(a) };
   // Only the simulated vendor: these tests must not reach the internet.
   const { enrich } = buildEnricher({ root, dataDir: dir, env: {}, only: ['vendor-sim'] });
-  app = createApp({ enrich, crm, notifier, store: createStore(dir), team, ownerKey: 'id', webhookSecret: secret, publicDir: join(root, 'public'), quiet: true });
+  const icp = JSON.parse(readFileSync(join(root, 'config/icp.json'), 'utf8'));
+  app = createApp({ enrich, icp, crm, notifier, store: createStore(dir), team, ownerKey: 'id', webhookSecret: secret, publicDir: join(root, 'public'), quiet: true });
   await new Promise<void>((r) => app.server.listen(0, r));
   base = `http://localhost:${(app.server.address() as AddressInfo).port}`;
 });
@@ -176,4 +177,19 @@ test('a company no provider knows still goes through, flagged as incomplete', as
   await send({ ...fixture('fx-005'), submission_id: 'enrich-005' });
   assert.ok(lastAlert().flags.includes('Enrichment incomplete, missing industry, employees, country'));
   assert.equal(lastAlert().companySummary, undefined);
+});
+
+test('every lead is scored: tier on the contact, in the alert and in the log', async () => {
+  await send({ ...fixture('fx-001'), submission_id: 'score-001' });
+  const contact = crm.snapshot().contacts.find((c) => c.email === 'priya.shah@tessellate.example')!;
+  assert.equal(contact.properties.inbound_tier, 'A');
+  assert.equal(contact.properties.inbound_score, '100');
+  assert.equal(lastAlert().scoreHeadline, 'Tier A · 100/100');
+  assert.match(buildSlackMessage(lastAlert()).text, /^\[Tier A · 100\/100\] Demo request/);
+
+  await send({ ...fixture('fx-006'), submission_id: 'score-006' });
+  assert.equal(lastAlert().scoreHeadline, 'Disqualified: Student or job seeker');
+  const events = readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const e = events.find((x) => x.submission_id === 'score-006');
+  assert.deepEqual(e.score.disqualified, [{ id: 'student', reason: 'Student or job seeker' }]);
 });

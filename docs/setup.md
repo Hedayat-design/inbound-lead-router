@@ -26,12 +26,13 @@ HubSpot stopped letting accounts create "private apps" in October 2026.
    accounts show it under **Settings** → **Integrations** → **Service keys**
    instead.
 3. Click **Create service key** and name it `inbound-router`.
-4. Click **Add new scope** and tick these five:
+4. Click **Add new scope** and tick these six:
    - `crm.objects.contacts.read`
    - `crm.objects.contacts.write`
    - `crm.objects.companies.read`
    - `crm.objects.companies.write`
    - `crm.objects.owners.read`
+   - `crm.schemas.contacts.write` (lets the router add its score fields)
 5. Click **Create**, open the key, click **Show**, then **Copy**.
 
 You need to be a Super Admin in the account. Whoever creates the account is
@@ -71,9 +72,11 @@ owner id against one or more reps in `config/team.json` → `hubspot_owner_id`.
 Without that, leads still route and Slack still names the rep; the owner field
 in HubSpot just stays empty.
 
-Then create Ratecairn's existing accounts (one customer, one open
-opportunity, one prospect with a contact). This also proves the key can
-write:
+Then create the three score fields on contacts (Inbound score, Inbound tier,
+Inbound score reasons) and Ratecairn's existing accounts (one customer, one
+open opportunity, one prospect with a contact). This also proves the key can
+write. Run it before the first real lead, or HubSpot will refuse the score
+fields:
 
 ```powershell
 npm run connect -- --seed

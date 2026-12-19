@@ -18,6 +18,10 @@ export type Alert = {
   companySummary?: string;
   /** Where that line came from, e.g. "vendor-sim, website · cached". */
   enrichmentNote?: string;
+  /** "Tier A · 85/100" or "Disqualified: ...". */
+  scoreHeadline?: string;
+  /** "+20 100-500 employees..." lines, plus what was not known. */
+  scoreReasons?: string[];
 };
 
 export type Notifier = { readonly name: string; send(alert: Alert): Promise<void> };
@@ -32,7 +36,7 @@ export function buildSlackMessage(a: Alert): { text: string; blocks: unknown[] }
   const { lead } = a;
   const who = a.ownerSlackId ? `<@${a.ownerSlackId}>` : a.ownerName;
   const companyLine = lead.company || lead.companyDomain || 'Unknown company';
-  const text = `${FORM_LABEL[lead.form]}: ${lead.fullName}, ${companyLine} → ${a.ownerName}`;
+  const text = `${a.scoreHeadline ? `[${a.scoreHeadline}] ` : ''}${FORM_LABEL[lead.form]}: ${lead.fullName}, ${companyLine} → ${a.ownerName}`;
   const field = (label: string, value: string) => ({ type: 'mrkdwn', text: `*${label}*\n${value || '—'}` });
 
   const blocks: unknown[] = [
@@ -49,6 +53,10 @@ export function buildSlackMessage(a: Alert): { text: string; blocks: unknown[] }
       ],
     },
   ];
+  if (a.scoreHeadline) {
+    const lines = [`*${a.scoreHeadline}*`, ...(a.scoreReasons ?? []).slice(0, 8)];
+    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: lines.join('\n') } });
+  }
   if (a.companySummary) {
     blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `:office: ${a.companySummary}` } });
   }

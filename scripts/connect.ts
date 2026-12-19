@@ -1,7 +1,7 @@
 // Checks the HubSpot and Slack settings in .env before you run the engine against them.
 //   npm run connect            read-only checks, plus one test message to Slack
-//   npm run connect -- --seed  also creates Ratecairn's three existing accounts in HubSpot
-//                              (from fixtures/crm-seed.json), which proves write access
+//   npm run connect -- --seed  also creates the score fields on contacts and Ratecairn's three
+//                              existing accounts (fixtures/crm-seed.json), which proves write access
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HttpError } from '../src/retry.ts';
@@ -89,6 +89,31 @@ if (!token) {
   }
 
   if (seed) {
+    console.log('\nScore fields on contacts');
+    const tiers = JSON.parse(readFileSync(join(root, 'config/icp.json'), 'utf8')).tiers.map((t: { tier: string }) => t.tier).concat('Disqualified');
+    const fields = [
+      { name: 'inbound_score', label: 'Inbound score', type: 'number', fieldType: 'number' },
+      {
+        name: 'inbound_tier',
+        label: 'Inbound tier',
+        type: 'enumeration',
+        fieldType: 'select',
+        options: tiers.map((t: string, i: number) => ({ label: t, value: t, displayOrder: i, hidden: false })),
+      },
+      { name: 'inbound_score_reasons', label: 'Inbound score reasons', type: 'string', fieldType: 'textarea' },
+    ];
+    for (const f of fields) {
+      try {
+        await call('POST', `/crm/properties/${HUBSPOT_VERSION}/contacts`, { groupName: 'contactinformation', description: 'Set by the inbound router from config/icp.json', ...f });
+        ok(`Created ${f.label}`);
+      } catch (err) {
+        if (err instanceof HttpError && err.status === 409) ok(`${f.label} already there`);
+        else {
+          bad(explain(err, 'crm.schemas.contacts.write'));
+          failures++;
+        }
+      }
+    }
     console.log('\nSeeding Ratecairn\'s existing accounts');
     const db = JSON.parse(readFileSync(join(root, 'fixtures/crm-seed.json'), 'utf8'));
     const ownerFor = (repId: string | null) => team.reps.find((r) => r.id === repId)?.hubspot_owner_id ?? undefined;

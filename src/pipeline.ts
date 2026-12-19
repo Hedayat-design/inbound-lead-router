@@ -1,9 +1,10 @@
 // One lead, start to finish: match it in the CRM, enrich the company, pick an owner, write it,
-// alert the owner. Routing is still simple (account owner, else the inbound queue); scoring and
-// region routing slot in between enrichment and write in later steps.
+// score it, alert the owner. Routing is still simple (account owner, else the inbound queue);
+// region and tier routing come in step 4.
 import type { Crm, CrmCompany, CrmContact } from './crm/types.ts';
 import type { Enricher } from './enrich/waterfall.ts';
 import type { EnrichmentResult } from './enrich/types.ts';
+import { scoreHeadline, scoreLead, type IcpConfig, type Score } from './score.ts';
 import type { Lead } from './normalize.ts';
 import type { Notifier } from './notify/slack.ts';
 import type { Store } from './store.ts';
@@ -28,6 +29,8 @@ export type PipelineDeps = {
   ownerKey: 'id' | 'hubspot_owner_id';
   /** Company enrichment waterfall. Left out, leads go through without it. */
   enrich?: Enricher;
+  /** Scoring rules from config/icp.json. Left out, leads are not scored. */
+  icp?: IcpConfig;
 };
 
 export type Route = { rep: Rep; reason: string };
@@ -123,14 +126,18 @@ export function createPipeline(deps: PipelineDeps) {
       lap('enrich');
     }
 
-    // 3. Route.
+    // 3. Score. Enrichment is the company's data; the form fills gaps and is marked as such.
+    const score: Score | null = deps.icp ? scoreLead(lead, enrichment?.profile ?? null, deps.icp) : null;
+    lap('score');
+
+    // 4. Route.
     const route = chooseOwner(team, ownerKey, existingCompany, contact);
     const ownerId = ownerKey === 'id' ? route.rep.id : route.rep.hubspot_owner_id;
     const flags = flagsFor(lead, existingCompany, contact);
     if (enrichment && !enrichment.complete) flags.push(`Enrichment incomplete, missing ${enrichment.missing.join(', ')}`);
     if (enrichError) flags.push('Enrichment failed, company not enriched');
 
-    // 4. Write: company (if new), contact, association.
+    // 5. Write: company (if new), contact, association.
     const company =
       existingCompany ?? (useDomain ? await crm.createCompany({ name: lead.company || enrichment?.profile.name || useDomain, domain: useDomain, extra: companyProperties(enrichment) }) : null);
     const properties: Record<string, string> = {
@@ -142,12 +149,18 @@ export function createPipeline(deps: PipelineDeps) {
       country: lead.country,
     };
     if (!contact) properties.lifecyclestage = 'lead';
+    if (score) {
+      // Custom contact properties; `npm run connect -- --seed` creates them in HubSpot.
+      properties.inbound_score = String(score.score);
+      properties.inbound_tier = score.tier;
+      properties.inbound_score_reasons = [...score.disqualified.map((d) => `DQ ${d.reason}`), ...score.reasons].join('\n').slice(0, 1000);
+    }
     if (ownerId && !contact?.ownerId) properties.hubspot_owner_id = ownerId;
     const saved = await crm.upsertContact({ existingId: contact?.id, properties });
     if (company) await crm.associate(saved.id, company.id);
     lap('crm_write');
 
-    // 5. Alert the owner.
+    // 6. Alert the owner.
     await notifier.send({
       lead,
       ownerName: route.rep.name,
@@ -158,6 +171,8 @@ export function createPipeline(deps: PipelineDeps) {
       isNewContact: !contact,
       receivedToAlertMs: Date.now() - receivedAtMs,
       companySummary: companySummary(enrichment),
+      scoreHeadline: score ? scoreHeadline(score) : undefined,
+      scoreReasons: score ? [...score.reasons, ...(score.unknown.length ? [`Not known: ${score.unknown.join(', ')}`] : [])] : undefined,
       enrichmentNote: enrichment
         ? enrichment.cached
           ? 'cache'
@@ -179,6 +194,9 @@ export function createPipeline(deps: PipelineDeps) {
       owner: route.rep.id,
       route_reason: route.reason,
       flags,
+      score: score
+        ? { total: score.score, tier: score.tier, fit: score.fit, persona: score.persona, intent: score.intent, reasons: score.reasons, disqualified: score.disqualified, unknown: score.unknown }
+        : null,
       enrichment: enrichment
         ? {
             cached: enrichment.cached,

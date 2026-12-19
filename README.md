@@ -15,8 +15,8 @@ reserved `.example` suffix.
 |---|---|---|
 | 1 | Signed webhook, normalize, CRM match and write, owner alert, timing log | **Done** |
 | 2 | Enrichment waterfall (firmographics, technographics), cached by domain, source kept per field | **Done** |
-| 3 | Scoring from [`config/icp.json`](config/icp.json): fit + persona + intent, disqualifiers, tiers with reasons | Next |
-| 4 | Region and tier routing, round robin that skips reps who are out, reassign after 15 minutes untouched | Planned |
+| 3 | Scoring from [`config/icp.json`](config/icp.json): fit + persona + intent, disqualifiers, tiers with reasons | **Done** |
+| 4 | Region and tier routing, round robin that skips reps who are out, reassign after 15 minutes untouched | Next |
 | 5 | Dashboard: speed-to-lead, enrichment hit rate, cost per lead | Planned |
 
 ## How it works now
@@ -30,12 +30,14 @@ Form ──► POST /webhook/inbound
   ──► match   contact by email, account by registrable domain
   ──► enrich  company by domain: cache, then providers in order until
               industry, headcount and country are known
+  ──► score   fit + persona + intent from config/icp.json, disqualifiers,
+              tier A / B / C, a reason for every point
   ──► route   existing customer → their CSM
               account already owned → that owner
               contact already owned → that owner
               otherwise → inbound queue
   ──► write   create company if new, create or update contact, associate
-  ──► alert   Slack message to the owner: company, what it is, why them, flags
+  ──► alert   Slack message to the owner: tier and reasons, company, why them, flags
   ──► log     data/events.jsonl, with milliseconds per stage
 ```
 
@@ -90,12 +92,44 @@ PDL and Apollo are written against their current docs and tested with faked
 responses, but **neither has been called with a real key yet**. The prices in
 `config/enrichment.json` are placeholders for reporting cost per lead.
 
+## Scoring
+
+Rules live in [`config/icp.json`](config/icp.json), not in code, so the client
+can change them without a deploy. A lead scores out of 100:
+
+| Part | Max | From |
+|---|---|---|
+| Fit | 50 | headcount band, industry, sold-into country, tools in the stack |
+| Persona | 30 | job title (whole words, so "Director" is not "CTO"; the best rule wins) |
+| Intent | 20 | which form: demo 20, trial 12, content 4 |
+
+Tier A is 70 and up, B 45 and up, C below. Any disqualifier (competitor
+domain, agency, B2C, under 20 or over 5,000 staff, student, disposable email)
+makes the tier "Disqualified" but keeps the score, so the reason is visible.
+
+- **Every point has a reason**, e.g. `+20 100-500 employees, the sweet spot`.
+  The reasons go on the Slack alert, the event log and the contact.
+- **Missing data is not a bad fit.** Unknown headcount is not "too small"; it
+  scores nothing and is listed as not known, so a C from missing data can be
+  told apart from a C from a poor fit.
+- **The form fills gaps, marked as such.** If enrichment found no headcount or
+  country, the form's answer is used and the reason says "(as stated on the
+  form)". Enrichment wins when both exist.
+- **In the CRM** the score goes on three contact fields: `inbound_score`,
+  `inbound_tier`, `inbound_score_reasons`. In HubSpot,
+  `npm run connect -- --seed` creates them.
+
+The sample leads come out as: Tessellate A 100, Quillstack A 94 (an existing
+customer, still routed to its CSM), Harbourline A 78, Brightmeter A 74,
+Northgate B 69, Lattice Ledger B 63, the student and the disposable email
+Disqualified.
+
 ## Run it
 
 Needs Node 24 or newer. There are no dependencies to install.
 
 ```
-npm test          # 41 tests: normalization, signatures, enrichment, HubSpot requests, end to end over HTTP
+npm test          # 54 tests: normalization, signatures, enrichment, scoring, HubSpot requests, end to end over HTTP
 npm start         # http://localhost:3000 serves the Ratecairn demo form
 npm run send      # in a second terminal: sends every fixture lead, signed
 npm run reset     # wipes data/ to start over
@@ -117,11 +151,12 @@ but it **has not yet been run against a real account**.
 
 ```
 client/ratecairn.md      the fictional client: company, ICP, personas, team
-config/icp.json          scoring rules (used from step 3)
+config/icp.json          scoring rules: points, disqualifiers, tiers
 config/enrichment.json   provider order, timeouts, cache lifetimes, prices
 config/team.json         reps, pools, default owner
 src/app.ts               HTTP routes, 202-then-process, in-flight tracking
-src/pipeline.ts          match, enrich, route, write, alert, log
+src/pipeline.ts          match, enrich, score, route, write, alert, log
+src/score.ts             the scorer: points with reasons, disqualifiers, tier
 src/enrich/              waterfall, cache, providers, address guard
 src/normalize.ts         validation, email and domain cleanup
 src/signature.ts         HMAC signing and verification
