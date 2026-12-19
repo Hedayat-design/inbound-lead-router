@@ -226,3 +226,13 @@ test('a rep claims a round-robin lead: lead status goes to In progress and the c
   assert.equal((await post(JSON.stringify({ submission_id: 'claim-001' }))).status, 409);
   assert.equal((await post(JSON.stringify({ submission_id: 'fx-002' }))).status, 404, 'existing customer: no round-robin assignment');
 });
+
+test('the dashboard page and its metrics are served', async () => {
+  const page = await fetch(`${base}/dashboard`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Inbound router/);
+  const m = await (await fetch(`${base}/api/metrics?days=all`)).json();
+  assert.ok(m.leads >= 6);
+  assert.ok(m.sla.assigned >= 1);
+  assert.ok(!JSON.stringify(m).includes('@'), 'no email addresses in the metrics');
+});

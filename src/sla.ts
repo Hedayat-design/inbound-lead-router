@@ -27,6 +27,7 @@ export type Assignments = {
   add(a: Assignment): void;
   get(submissionId: string): Assignment | undefined;
   open(): Assignment[];
+  all(): Assignment[];
   update(a: Assignment): void;
 };
 
@@ -43,6 +44,7 @@ export function createAssignments(path: string): Assignments {
     },
     get: (id) => all.find((a) => a.submissionId === id),
     open: () => all.filter((a) => a.status === 'open'),
+    all: () => [...all],
     update(a) {
       const i = all.findIndex((x) => x.submissionId === a.submissionId);
       all[i] = a;

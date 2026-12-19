@@ -2,6 +2,7 @@
 //   POST /webhook/inbound    signed webhook from a form provider (the real integration point)
 //   POST /site/demo-request  stands in for the marketing site's backend: it stamps and signs the
 //                            browser's form and hands it to the same webhook handler
+//   GET  /dashboard          speed-to-lead, enrichment, tiers and response times (GET /api/metrics)
 //   POST /leads/claim        signed like the webhook: a rep takes a lead (lead status → In progress),
 //                            which stops the response-time clock
 // The webhook answers 202 straight away and processes in the background, so a slow CRM
@@ -12,6 +13,9 @@ import { readFileSync } from 'node:fs';
 import { normalize, validate } from './normalize.ts';
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, sign, verify } from './signature.ts';
 import { createPipeline, type PipelineDeps } from './pipeline.ts';
+import { computeMetrics } from './metrics.ts';
+import { readJsonl } from './store.ts';
+import { join } from 'node:path';
 
 const MAX_BODY = 64 * 1024;
 
@@ -82,6 +86,28 @@ export function createApp(deps: AppDeps) {
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(readFileSync(`${deps.publicDir}/index.html`));
+      }
+
+      if (req.method === 'GET' && url.pathname === '/dashboard') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(readFileSync(`${deps.publicDir}/dashboard.html`));
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/metrics') {
+        const d = url.searchParams.get('days');
+        const days = d === 'all' ? null : Math.min(365, Math.max(1, Number(d) || 7));
+        return json(
+          res,
+          200,
+          computeMetrics({
+            events: readJsonl(join(deps.store.dir, 'events.jsonl')),
+            assignments: deps.routing.assignments.all(),
+            failures: readJsonl(join(deps.store.dir, 'dead-letter.jsonl')).length,
+            team: deps.team,
+            slaMinutes: deps.routing.config.sla.minutes,
+            days,
+          }),
+        );
       }
 
       if (req.method === 'POST' && url.pathname === '/webhook/inbound') {

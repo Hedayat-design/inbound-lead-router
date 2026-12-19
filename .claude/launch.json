@@ -1,6 +1,8 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "inbound-router", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 3000 }
+    { "name": "inbound-router", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 3000 },
+    { "name": "dashboard-demo", "runtimeExecutable": "node", "runtimeArgs": ["src/server.ts"], "port": 3995,
+      "env": { "PORT": "3995", "DATA_DIR": "data-demo", "SLA_MINUTES": "0.05", "SLA_CHECK_SECONDS": "1" } }
   ]
 }

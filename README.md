@@ -17,7 +17,7 @@ reserved `.example` suffix.
 | 2 | Enrichment waterfall (firmographics, technographics), cached by domain, source kept per field | **Done** |
 | 3 | Scoring from [`config/icp.json`](config/icp.json): fit + persona + intent, disqualifiers, tiers with reasons | **Done** |
 | 4 | Region and tier routing, round robin that skips reps who are out, reassign after 15 minutes untouched | **Done** |
-| 5 | Dashboard: speed-to-lead, enrichment hit rate, cost per lead | Next |
+| 5 | Dashboard: speed-to-lead, enrichment hit rate, cost per lead | **Done** |
 
 ## How it works now
 
@@ -166,12 +166,37 @@ $env:SLA_MINUTES='0.1'; $env:SLA_CHECK_SECONDS='2'; npm start
 Not covered yet: business hours and time zones (the clock runs at night too),
 and a named manager for escalations (they go to the alert channel).
 
+## Dashboard
+
+Open <http://localhost:3000/dashboard> while the router runs. It reads the same
+files the router writes (`data/events.jsonl`, `data/assignments.json`,
+`data/dead-letter.jsonl`), so there is nothing extra to set up. Filter by 7
+days, 30 days or all time; it refreshes every 30 seconds.
+
+| Shows | Worked out from |
+|---|---|
+| Leads, and how many went to nobody | one event per processed lead |
+| Form to Slack alert, median and 90th percentile | time from the webhook arriving to the alert being sent |
+| Enrichment complete, and hit rate per provider | every provider call the waterfall made |
+| Enrichment cost per lead | the prices in `config/enrichment.json`, which are placeholders until you enter your contract rates |
+| Worked within 15 minutes, per rep | the response-time records: worked in time, missed and passed on, or still running |
+| Leads per day by tier, leads by owner, recent leads | the same events |
+
+Every chart has a table view. The metrics are also at `GET /api/metrics?days=7`
+(`30`, or `all`). Company names, tiers and reps only: no personal names or
+emails. The page has no login of its own, so in production put it behind your
+SSO or VPN.
+
+To try it with data, without touching `data/`, use the `dashboard-demo`
+entry in `.claude/launch.json`. It runs on port 3995 with its own `data-demo/`
+folder and a 3-second response limit.
+
 ## Run it
 
 Needs Node 24 or newer. There are no dependencies to install.
 
 ```
-npm test          # 67 tests: normalization, signatures, enrichment, scoring, routing, SLA, HubSpot requests, end to end over HTTP
+npm test          # 74 tests: normalization, signatures, enrichment, scoring, routing, SLA, metrics, HubSpot requests, end to end over HTTP
 npm start         # http://localhost:3000 serves the Ratecairn demo form
 npm run send      # in a second terminal: sends every fixture lead, signed
 npm run claim -- fx-001   # a rep takes a lead, which stops its 15-minute clock
@@ -203,6 +228,7 @@ src/pipeline.ts          match, enrich, score, route, write, alert, log
 src/score.ts             the scorer: points with reasons, disqualifiers, tier
 src/route.ts             who gets a lead, round robin
 src/sla.ts               15-minute check: reassign or escalate
+src/metrics.ts           dashboard numbers from the event log
 src/enrich/              waterfall, cache, providers, address guard
 src/normalize.ts         validation, email and domain cleanup
 src/signature.ts         HMAC signing and verification
@@ -210,4 +236,5 @@ src/crm/                 HubSpot adapter and the local JSON stand-in
 src/notify/slack.ts      Block Kit alert, webhook or local outbox
 fixtures/                seed CRM and test leads, one per edge case
 public/index.html        the client's demo request page
+public/dashboard.html    the dashboard
 ```
