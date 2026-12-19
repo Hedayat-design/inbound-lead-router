@@ -27,6 +27,8 @@ export type Crm = {
   /** Creates the contact, or updates it when existingId is given. */
   upsertContact(input: { existingId?: string; properties: Record<string, string> }): Promise<CrmContact>;
   associate(contactId: string, companyId: string): Promise<void>;
+  /** True once a rep has worked the contact since `sinceMs`: lead status moved off New, or an activity logged. */
+  wasWorked(contactId: string, sinceMs: number): Promise<boolean>;
   /** A link a rep can click, or null when the CRM has no web UI (memory mode). */
   recordUrl(kind: 'contact' | 'company', id: string): string | null;
 };

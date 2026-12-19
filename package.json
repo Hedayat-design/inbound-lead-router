@@ -13,6 +13,7 @@
     "send": "node --env-file-if-exists=.env scripts/send-lead.ts",
     "connect": "node --env-file-if-exists=.env scripts/connect.ts",
     "reset": "node scripts/reset.ts",
+    "claim": "node --env-file-if-exists=.env scripts/claim.ts",
     "test": "node --test test/*.test.ts"
   }
 }

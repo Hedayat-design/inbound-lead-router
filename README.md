@@ -16,8 +16,8 @@ reserved `.example` suffix.
 | 1 | Signed webhook, normalize, CRM match and write, owner alert, timing log | **Done** |
 | 2 | Enrichment waterfall (firmographics, technographics), cached by domain, source kept per field | **Done** |
 | 3 | Scoring from [`config/icp.json`](config/icp.json): fit + persona + intent, disqualifiers, tiers with reasons | **Done** |
-| 4 | Region and tier routing, round robin that skips reps who are out, reassign after 15 minutes untouched | Next |
-| 5 | Dashboard: speed-to-lead, enrichment hit rate, cost per lead | Planned |
+| 4 | Region and tier routing, round robin that skips reps who are out, reassign after 15 minutes untouched | **Done** |
+| 5 | Dashboard: speed-to-lead, enrichment hit rate, cost per lead | Next |
 
 ## How it works now
 
@@ -32,10 +32,11 @@ Form ──► POST /webhook/inbound
               industry, headcount and country are known
   ──► score   fit + persona + intent from config/icp.json, disqualifiers,
               tier A / B / C, a reason for every point
-  ──► route   existing customer → their CSM
-              account already owned → that owner
-              contact already owned → that owner
-              otherwise → inbound queue
+  ──► route   disqualified → nobody (saved, no rep pinged)
+              existing customer → their CSM
+              account or contact already owned → that owner, unless out of office
+              tier A/B → AE pool for the country, tier C → SDR, round robin
+  ──► clock   round-robin leads must be worked within 15 minutes, or they move on
   ──► write   create company if new, create or update contact, associate
   ──► alert   Slack message to the owner: tier and reasons, company, why them, flags
   ──► log     data/events.jsonl, with milliseconds per stage
@@ -124,14 +125,54 @@ customer, still routed to its CSM), Harbourline A 78, Brightmeter A 74,
 Northgate B 69, Lattice Ledger B 63, the student and the disposable email
 Disqualified.
 
+## Routing and speed-to-lead
+
+Rules live in [`config/routing.json`](config/routing.json) and
+[`config/team.json`](config/team.json).
+
+| Lead | Goes to |
+|---|---|
+| Disqualified | Nobody. Saved in the CRM with its reasons; no rep is pinged |
+| Existing customer | Their CSM |
+| Account or contact already owned | That owner (account owners keep their accounts) |
+| Tier A or B | The AE pool for the company's country: `ae_na` (US, CA), `ae_eu` (UK and Europe), `ae_in` (India) |
+| Tier C, or a country outside every region | The SDR pool |
+
+- **Round robin** within the pool, remembered across restarts, skipping anyone
+  marked `out_of_office` in `team.json`. If an owner is out, the lead goes to
+  the pool and the reason says who was out. If the whole pool is out, it goes
+  to the SDR. If nobody at all is available, it is posted to the channel as
+  Unassigned, not dropped.
+- **15-minute response time.** A lead handed out by round robin starts with
+  Lead status *New*. If the rep hasn't moved it off New or logged an activity
+  (a call, email, meeting, note or task, HubSpot's Last Activity Date) within
+  15 minutes, it goes to the next rep in the pool, then the SDR, with a new
+  owner in the CRM and a *Reassigned* alert. After two reassignments it is
+  *Escalated* to the channel instead of being passed around forever.
+- **Account owners are never overruled by the clock.** Only leads given out by
+  round robin can be reassigned.
+- **Claiming a lead.** In HubSpot a rep just changes Lead status or logs a
+  call. Locally, `npm run claim -- <submission_id>` does the same through a
+  signed `POST /leads/claim`.
+
+To see a reassignment without waiting 15 minutes:
+
+```
+SLA_MINUTES=0.1 SLA_CHECK_SECONDS=2 npm start
+```
+
+Not covered yet: business hours and time zones (the clock runs at night too),
+and a named manager for escalations (they go to the alert channel).
+
 ## Run it
 
 Needs Node 24 or newer. There are no dependencies to install.
 
 ```
-npm test          # 54 tests: normalization, signatures, enrichment, scoring, HubSpot requests, end to end over HTTP
+npm test          # 67 tests: normalization, signatures, enrichment, scoring, routing, SLA, HubSpot requests, end to end over HTTP
 npm start         # http://localhost:3000 serves the Ratecairn demo form
 npm run send      # in a second terminal: sends every fixture lead, signed
+npm run claim -- fx-001   # a rep takes a lead, which stops its 15-minute clock
 npm run reset     # wipes data/ to start over
 ```
 
@@ -153,10 +194,13 @@ but it **has not yet been run against a real account**.
 client/ratecairn.md      the fictional client: company, ICP, personas, team
 config/icp.json          scoring rules: points, disqualifiers, tiers
 config/enrichment.json   provider order, timeouts, cache lifetimes, prices
-config/team.json         reps, pools, default owner
+config/team.json         reps, pools, who is out of office
+config/routing.json      tier and region to pool, response-time SLA
 src/app.ts               HTTP routes, 202-then-process, in-flight tracking
 src/pipeline.ts          match, enrich, score, route, write, alert, log
 src/score.ts             the scorer: points with reasons, disqualifiers, tier
+src/route.ts             who gets a lead, round robin
+src/sla.ts               15-minute check: reassign or escalate
 src/enrich/              waterfall, cache, providers, address guard
 src/normalize.ts         validation, email and domain cleanup
 src/signature.ts         HMAC signing and verification

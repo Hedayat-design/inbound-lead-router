@@ -22,6 +22,8 @@ export type Alert = {
   scoreHeadline?: string;
   /** "+20 100-500 employees..." lines, plus what was not known. */
   scoreReasons?: string[];
+  /** Set on follow-ups from the response-time check. */
+  notice?: 'Reassigned' | 'Escalated';
 };
 
 export type Notifier = { readonly name: string; send(alert: Alert): Promise<void> };
@@ -36,11 +38,11 @@ export function buildSlackMessage(a: Alert): { text: string; blocks: unknown[] }
   const { lead } = a;
   const who = a.ownerSlackId ? `<@${a.ownerSlackId}>` : a.ownerName;
   const companyLine = lead.company || lead.companyDomain || 'Unknown company';
-  const text = `${a.scoreHeadline ? `[${a.scoreHeadline}] ` : ''}${FORM_LABEL[lead.form]}: ${lead.fullName}, ${companyLine} → ${a.ownerName}`;
+  const text = `${a.notice ? `${a.notice === 'Escalated' ? ':rotating_light:' : ':repeat:'} ${a.notice}: ` : ''}${a.scoreHeadline ? `[${a.scoreHeadline}] ` : ''}${FORM_LABEL[lead.form]}: ${lead.fullName}, ${companyLine} → ${a.ownerName}`;
   const field = (label: string, value: string) => ({ type: 'mrkdwn', text: `*${label}*\n${value || '—'}` });
 
   const blocks: unknown[] = [
-    { type: 'header', text: { type: 'plain_text', text: `${FORM_LABEL[lead.form]}: ${lead.fullName}`.slice(0, 150) } },
+    { type: 'header', text: { type: 'plain_text', text: `${a.notice ? `${a.notice}: ` : ''}${FORM_LABEL[lead.form]}: ${lead.fullName}`.slice(0, 150) } },
     {
       type: 'section',
       fields: [

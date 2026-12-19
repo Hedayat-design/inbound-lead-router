@@ -1,0 +1,22 @@
+{
+  "_note": "Who gets which lead. Account owners keep their accounts; everything else goes to a pool by tier and region, round robin, skipping reps marked out_of_office in team.json.",
+  "tiers": {
+    "A": "region",
+    "B": "region",
+    "C": "sdr",
+    "Disqualified": "none"
+  },
+  "regions": {
+    "ae_na": ["US", "CA"],
+    "ae_eu": ["GB", "IE", "DE", "FR", "NL", "SE", "DK", "FI", "NO", "ES", "IT", "CH", "AT", "BE", "PL", "PT"],
+    "ae_in": ["IN"]
+  },
+  "unknown_region_pool": "sdr",
+  "fallback_pool": "sdr",
+  "sla": {
+    "_note": "A lead handed out by round robin must be worked within this many minutes (lead status moved off New, or an activity logged), or it goes to the next rep in the pool. Leads routed to an account owner are never taken away.",
+    "minutes": 15,
+    "max_reassignments": 2,
+    "check_every_seconds": 60
+  }
+}

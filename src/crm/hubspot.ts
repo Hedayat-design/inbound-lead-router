@@ -25,6 +25,13 @@ export function hubspotClient(token: string) {
     );
 }
 
+/** Shared by both CRMs: lead status set and not New, or an activity after `sinceMs`. */
+export function workedFrom(leadStatus: string | null | undefined, lastActivity: string | null | undefined, sinceMs: number): boolean {
+  if (leadStatus && leadStatus !== 'NEW') return true;
+  const at = lastActivity ? Date.parse(lastActivity) : NaN;
+  return Number.isFinite(at) && at > sinceMs;
+}
+
 export function createHubspotCrm(token: string, portalId?: string): Crm {
   const call = hubspotClient(token);
 
@@ -79,6 +86,13 @@ export function createHubspotCrm(token: string, portalId?: string): Crm {
     },
     async associate(contactId, companyId) {
       await call('PUT', `${OBJECTS}/contact/${contactId}/associations/default/company/${companyId}`);
+    },
+    async wasWorked(contactId, sinceMs) {
+      // hs_lead_status: the rep moved it off New. notes_last_updated ("Last Activity Date"):
+      // a call, email, meeting, note or task was logged.
+      const r = await call('GET', `${OBJECTS}/contacts/${contactId}?properties=hs_lead_status,notes_last_updated`);
+      const p = r?.properties ?? {};
+      return workedFrom(p.hs_lead_status, p.notes_last_updated, sinceMs);
     },
     recordUrl(kind, id) {
       if (!portalId) return null;

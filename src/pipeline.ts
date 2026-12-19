@@ -1,12 +1,14 @@
 // One lead, start to finish: match it in the CRM, enrich the company, pick an owner, write it,
-// score it, alert the owner. Routing is still simple (account owner, else the inbound queue);
-// region and tier routing come in step 4.
+// score it, route it (src/route.ts), alert the owner, and start the response-time clock
+// for leads handed out by round robin (src/sla.ts).
 import type { Crm, CrmCompany, CrmContact } from './crm/types.ts';
 import type { Enricher } from './enrich/waterfall.ts';
 import type { EnrichmentResult } from './enrich/types.ts';
 import { scoreHeadline, scoreLead, type IcpConfig, type Score } from './score.ts';
+import { routeLead, type RoundRobin, type RoutingConfig } from './route.ts';
+import type { Assignments } from './sla.ts';
 import type { Lead } from './normalize.ts';
-import type { Notifier } from './notify/slack.ts';
+import type { Alert, Notifier } from './notify/slack.ts';
 import type { Store } from './store.ts';
 
 export type Rep = {
@@ -31,31 +33,8 @@ export type PipelineDeps = {
   enrich?: Enricher;
   /** Scoring rules from config/icp.json. Left out, leads are not scored. */
   icp?: IcpConfig;
+  routing: { config: RoutingConfig; rr: RoundRobin; assignments: Assignments };
 };
-
-export type Route = { rep: Rep; reason: string };
-
-export function chooseOwner(
-  team: Team,
-  ownerKey: PipelineDeps['ownerKey'],
-  company: CrmCompany | null,
-  contact: CrmContact | null,
-): Route {
-  const byOwnerId = (ownerId: string | null) =>
-    ownerId ? team.reps.find((r) => (ownerKey === 'id' ? r.id : r.hubspot_owner_id) === ownerId) : undefined;
-  const fallback = team.reps.find((r) => r.id === team.default_owner);
-  if (!fallback) throw new Error(`default_owner "${team.default_owner}" is not in team.json`);
-
-  if (company?.lifecycleStage === 'customer') {
-    const owner = byOwnerId(company.ownerId) ?? team.reps.find((r) => r.pool === 'cs');
-    if (owner) return { rep: owner, reason: `Existing customer (${company.name})` };
-  }
-  const accountOwner = byOwnerId(company?.ownerId ?? null);
-  if (accountOwner) return { rep: accountOwner, reason: `Owns the ${company!.name} account` };
-  const contactOwner = byOwnerId(contact?.ownerId ?? null);
-  if (contactOwner) return { rep: contactOwner, reason: 'Already owns this contact' };
-  return { rep: fallback, reason: 'Inbound queue, no account owner yet' };
-}
 
 export function flagsFor(lead: Lead, company: CrmCompany | null, contact: CrmContact | null): string[] {
   const flags: string[] = [];
@@ -131,8 +110,18 @@ export function createPipeline(deps: PipelineDeps) {
     lap('score');
 
     // 4. Route.
-    const route = chooseOwner(team, ownerKey, existingCompany, contact);
-    const ownerId = ownerKey === 'id' ? route.rep.id : route.rep.hubspot_owner_id;
+    const route = routeLead({
+      team,
+      config: deps.routing.config,
+      rr: deps.routing.rr,
+      ownerKey,
+      company: existingCompany,
+      contact,
+      // Unscored leads (no rules loaded) route as tier B: to the region's pool.
+      tier: score?.tier ?? 'B',
+      country: enrichment?.profile.country ?? (lead.country ? lead.country.toUpperCase() : undefined),
+    });
+    const ownerId = route.rep ? (ownerKey === 'id' ? route.rep.id : route.rep.hubspot_owner_id) : null;
     const flags = flagsFor(lead, existingCompany, contact);
     if (enrichment && !enrichment.complete) flags.push(`Enrichment incomplete, missing ${enrichment.missing.join(', ')}`);
     if (enrichError) flags.push('Enrichment failed, company not enriched');
@@ -149,22 +138,26 @@ export function createPipeline(deps: PipelineDeps) {
       country: lead.country,
     };
     if (!contact) properties.lifecyclestage = 'lead';
+    // A lead handed out by round robin starts as New; the rep moving it on is what stops the clock.
+    if (!contact || route.pool) properties.hs_lead_status = 'NEW';
     if (score) {
       // Custom contact properties; `npm run connect -- --seed` creates them in HubSpot.
       properties.inbound_score = String(score.score);
       properties.inbound_tier = score.tier;
       properties.inbound_score_reasons = [...score.disqualified.map((d) => `DQ ${d.reason}`), ...score.reasons].join('\n').slice(0, 1000);
     }
-    if (ownerId && !contact?.ownerId) properties.hubspot_owner_id = ownerId;
+    // Keep an existing owner, unless the lead was handed to someone else (e.g. the owner is out).
+    if (ownerId && (!contact?.ownerId || route.pool)) properties.hubspot_owner_id = ownerId;
     const saved = await crm.upsertContact({ existingId: contact?.id, properties });
     if (company) await crm.associate(saved.id, company.id);
     lap('crm_write');
 
-    // 6. Alert the owner.
-    await notifier.send({
+    // 6. Alert the owner. Disqualified and nurture leads ping nobody; a lead that should have
+    // an owner but found none goes to the channel unassigned.
+    const alert: Alert = {
       lead,
-      ownerName: route.rep.name,
-      ownerSlackId: route.rep.slack_user_id,
+      ownerName: route.rep?.name ?? 'Unassigned',
+      ownerSlackId: route.rep?.slack_user_id ?? null,
       routeReason: route.reason,
       flags,
       contactUrl: crm.recordUrl('contact', saved.id),
@@ -178,7 +171,25 @@ export function createPipeline(deps: PipelineDeps) {
           ? 'cache'
           : [...new Set(Object.values(enrichment.profile.sources).flatMap((s) => s!.split(', ')))].join(', ') || undefined
         : undefined,
-    });
+    };
+    const alerted = !!route.rep || !!route.unassigned;
+    if (alerted) await notifier.send(alert);
+
+    // 7. Start the response-time clock for leads handed out by round robin.
+    if (route.rep && route.pool) {
+      const now = Date.now();
+      deps.routing.assignments.add({
+        submissionId: lead.submissionId,
+        contactId: saved.id,
+        repId: route.rep.id,
+        pool: route.pool,
+        assignedAt: now,
+        deadline: now + deps.routing.config.sla.minutes * 60_000,
+        tried: [route.rep.id],
+        status: 'open',
+        alert,
+      });
+    }
     lap('alert');
 
     const event = {
@@ -191,8 +202,10 @@ export function createPipeline(deps: PipelineDeps) {
       company_id: company?.id ?? null,
       new_contact: !contact,
       new_company: !!company && !existingCompany,
-      owner: route.rep.id,
+      owner: route.rep?.id ?? null,
       route_reason: route.reason,
+      alerted,
+      sla_deadline: route.rep && route.pool ? new Date(Date.now() + deps.routing.config.sla.minutes * 60_000).toISOString() : null,
       flags,
       score: score
         ? { total: score.score, tier: score.tier, fit: score.fit, persona: score.persona, intent: score.intent, reasons: score.reasons, disqualified: score.disqualified, unknown: score.unknown }
@@ -212,7 +225,7 @@ export function createPipeline(deps: PipelineDeps) {
           ? { error: enrichError }
           : null,
       stages_ms: stages,
-      received_to_alert_ms: Date.now() - receivedAtMs,
+      received_to_alert_ms: alerted ? Date.now() - receivedAtMs : null,
       crm: crm.name,
       notifier: notifier.name,
     };

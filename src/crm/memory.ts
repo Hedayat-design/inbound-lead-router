@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { Crm, CrmCompany, CrmContact } from './types.ts';
+import { workedFrom } from './hubspot.ts';
 
 type Db = { companies: CrmCompany[]; contacts: CrmContact[]; associations: { contactId: string; companyId: string }[] };
 
@@ -52,6 +53,10 @@ export function createMemoryCrm(path: string, seedPath?: string): Crm & { snapsh
         db.associations.push({ contactId, companyId });
         save();
       }
+    },
+    async wasWorked(contactId, sinceMs) {
+      const c = db.contacts.find((x) => x.id === contactId);
+      return !!c && workedFrom(c.properties.hs_lead_status, c.properties.notes_last_updated, sinceMs);
     },
     recordUrl: () => null,
   };

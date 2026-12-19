@@ -12,6 +12,8 @@ import { createStore } from '../src/store.ts';
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, sign } from '../src/signature.ts';
 import type { Team } from '../src/pipeline.ts';
 import { buildEnricher } from '../src/enrich/index.ts';
+import { createRoundRobin } from '../src/route.ts';
+import { createAssignments } from '../src/sla.ts';
 
 const root = join(import.meta.dirname, '..');
 const secret = 'test-secret';
@@ -27,6 +29,7 @@ let base: string;
 let app: ReturnType<typeof createApp>;
 let crm: ReturnType<typeof createMemoryCrm>;
 const alerts: Alert[] = [];
+let routing: any;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'inbound-router-'));
@@ -35,7 +38,12 @@ before(async () => {
   // Only the simulated vendor: these tests must not reach the internet.
   const { enrich } = buildEnricher({ root, dataDir: dir, env: {}, only: ['vendor-sim'] });
   const icp = JSON.parse(readFileSync(join(root, 'config/icp.json'), 'utf8'));
-  app = createApp({ enrich, icp, crm, notifier, store: createStore(dir), team, ownerKey: 'id', webhookSecret: secret, publicDir: join(root, 'public'), quiet: true });
+  routing = {
+    config: JSON.parse(readFileSync(join(root, 'config/routing.json'), 'utf8')),
+    rr: createRoundRobin(team, join(dir, 'round-robin.json')),
+    assignments: createAssignments(join(dir, 'assignments.json')),
+  };
+  app = createApp({ enrich, icp, routing, crm, notifier, store: createStore(dir), team, ownerKey: 'id', webhookSecret: secret, publicDir: join(root, 'public'), quiet: true });
   await new Promise<void>((r) => app.server.listen(0, r));
   base = `http://localhost:${(app.server.address() as AddressInfo).port}`;
 });
@@ -60,7 +68,7 @@ async function send(lead: Record<string, string>, opts: { secret?: string } = {}
 
 const lastAlert = () => alerts[alerts.length - 1];
 
-test('new strong-fit lead: accepted, company and contact created, alert sent to the inbound queue', async () => {
+test('new strong-fit lead: accepted, company and contact created, sent to the EU account executive', async () => {
   const r = await send(fixture('fx-001'));
   assert.equal(r.status, 202);
   const db = crm.snapshot();
@@ -70,8 +78,11 @@ test('new strong-fit lead: accepted, company and contact created, alert sent to 
   const company = db.companies.find((c) => c.domain === 'tessellate.example');
   assert.ok(company, 'company created from the email domain');
   assert.ok(db.associations.some((a) => a.contactId === contact.id && a.companyId === company.id));
-  assert.equal(lastAlert().ownerName, 'Leo Brandt');
+  assert.equal(lastAlert().ownerName, 'Mara Lindqvist');
+  assert.match(lastAlert().routeReason, /^Tier A, ae_eu round robin/);
   assert.equal(lastAlert().isNewContact, true);
+  assert.equal(contact.properties.hs_lead_status, 'NEW');
+  assert.equal(routing.assignments.get('fx-001').repId, 'mara');
 });
 
 test('the same submission twice creates one contact and one alert', async () => {
@@ -105,11 +116,14 @@ test('a returning contact with different email casing is updated, not duplicated
   assert.equal(lastAlert().isNewContact, false);
 });
 
-test('personal email with no website: contact saved without a company, flagged', async () => {
+test('a disqualified lead (student, personal email) is saved without a company and pings nobody', async () => {
   const companiesBefore = crm.snapshot().companies.length;
+  const alertsBefore = alerts.length;
   await send(fixture('fx-006'));
   assert.equal(crm.snapshot().companies.length, companiesBefore);
-  assert.ok(lastAlert().flags.includes('No company domain, not linked to an account'));
+  assert.ok(crm.snapshot().contacts.some((c) => c.email === 'sam.reyes@outlook.com' && c.ownerId === null));
+  assert.equal(alerts.length, alertsBefore);
+  assert.equal(routing.assignments.get('fx-006'), undefined);
 });
 
 test('unsigned or wrongly signed requests are refused and nothing is written', async () => {
@@ -141,7 +155,8 @@ test('every processed lead is logged with stage timings', () => {
   const events = readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.ok(events.length >= 6);
   for (const e of events) {
-    assert.equal(typeof e.received_to_alert_ms, 'number');
+    // Leads that ping nobody (disqualified) have no alert time.
+    assert.equal(typeof e.received_to_alert_ms, e.alerted ? 'number' : 'object');
     assert.ok('crm_match' in e.stages_ms && 'crm_write' in e.stages_ms && 'alert' in e.stages_ms);
   }
 });
@@ -188,8 +203,26 @@ test('every lead is scored: tier on the contact, in the alert and in the log', a
   assert.match(buildSlackMessage(lastAlert()).text, /^\[Tier A · 100\/100\] Demo request/);
 
   await send({ ...fixture('fx-006'), submission_id: 'score-006' });
-  assert.equal(lastAlert().scoreHeadline, 'Disqualified: Student or job seeker');
   const events = readFileSync(join(dir, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const e = events.find((x) => x.submission_id === 'score-006');
   assert.deepEqual(e.score.disqualified, [{ id: 'student', reason: 'Student or job seeker' }]);
+});
+
+test('a rep claims a round-robin lead: lead status goes to In progress and the clock stops', async () => {
+  // A new person, so no one owns them yet and the lead goes through the round robin.
+  await send({ ...fixture('fx-001'), submission_id: 'claim-001', email: 'kai.berg@tessellate-two.example', company: 'Tessellate Two' });
+  const post = async (body: string, s = secret) => {
+    const ts = String(Math.floor(Date.now() / 1000));
+    const res = await fetch(`${base}/leads/claim`, { method: 'POST', headers: { [SIGNATURE_HEADER]: sign(s, ts, body), [TIMESTAMP_HEADER]: ts }, body });
+    return { status: res.status, json: await res.json() };
+  };
+  assert.equal((await post(JSON.stringify({ submission_id: 'claim-001' }), 'wrong')).status, 401);
+  const r = await post(JSON.stringify({ submission_id: 'claim-001' }));
+  assert.equal(r.status, 200);
+  assert.equal(r.json.owner, 'mara');
+  const a = routing.assignments.get('claim-001');
+  assert.equal(a.status, 'worked');
+  assert.equal(crm.snapshot().contacts.find((c) => c.id === a.contactId)!.properties.hs_lead_status, 'IN_PROGRESS');
+  assert.equal((await post(JSON.stringify({ submission_id: 'claim-001' }))).status, 409);
+  assert.equal((await post(JSON.stringify({ submission_id: 'fx-002' }))).status, 404, 'existing customer: no round-robin assignment');
 });

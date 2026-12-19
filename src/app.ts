@@ -2,6 +2,8 @@
 //   POST /webhook/inbound    signed webhook from a form provider (the real integration point)
 //   POST /site/demo-request  stands in for the marketing site's backend: it stamps and signs the
 //                            browser's form and hands it to the same webhook handler
+//   POST /leads/claim        signed like the webhook: a rep takes a lead (lead status → In progress),
+//                            which stops the response-time clock
 // The webhook answers 202 straight away and processes in the background, so a slow CRM
 // never makes the form provider time out and retry.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -62,7 +64,7 @@ export function createApp(deps: AppDeps) {
 
     const receivedAt = Date.now();
     const job = processLead(lead, receivedAt)
-      .then((e) => log(`[routed] ${lead.submissionId} → ${e.owner} in ${e.received_to_alert_ms}ms`))
+      .then((e) => log(e.owner ? `[routed] ${lead.submissionId} → ${e.owner} in ${e.received_to_alert_ms}ms` : `[not assigned] ${lead.submissionId}: ${e.route_reason}`))
       .catch((err: Error) => {
         console.error(`[failed] ${lead.submissionId}: ${err.message}`);
         deps.store.deadLetter({ at: new Date().toISOString(), submission_id: lead.submissionId, error: err.message, raw: v.value });
@@ -99,6 +101,26 @@ export function createApp(deps: AppDeps) {
         const ts = String(Math.floor(Date.now() / 1000));
         const r = ingest(body, sign(deps.webhookSecret, ts, body), ts);
         return json(res, r.status, r.body);
+      }
+
+      if (req.method === 'POST' && url.pathname === '/leads/claim') {
+        const body = await readBody(req);
+        const check = verify(deps.webhookSecret, req.headers[SIGNATURE_HEADER] as string, req.headers[TIMESTAMP_HEADER] as string, body);
+        if (!check.ok) return json(res, 401, { error: check.reason });
+        let id: unknown;
+        try {
+          id = JSON.parse(body).submission_id;
+        } catch {
+          return json(res, 400, { error: 'body is not JSON' });
+        }
+        const a = typeof id === 'string' ? deps.routing.assignments.get(id) : undefined;
+        if (!a) return json(res, 404, { error: 'no round-robin assignment for that submission' });
+        if (a.status !== 'open') return json(res, 409, { error: `already ${a.status}`, owner: a.repId });
+        // The same field a rep would change in HubSpot, so the CRM shows it too.
+        await deps.crm.upsertContact({ existingId: a.contactId, properties: { hs_lead_status: 'IN_PROGRESS' } });
+        deps.routing.assignments.update({ ...a, status: 'worked', workedAt: Date.now() });
+        log(`[claimed] ${a.submissionId} by ${a.repId}`);
+        return json(res, 200, { status: 'claimed', owner: a.repId, minutes_to_claim: Math.round((Date.now() - a.assignedAt) / 6000) / 10 });
       }
 
       json(res, 404, { error: 'not found' });
